@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Учимся играя</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #e8f4fd;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-family: Arial, sans-serif;
+            min-height: 100vh;
+        }
+        h1 {
+            color: #37474f;
+            font-size: 28px;
+            margin-bottom: 16px;
+        }
+        canvas {
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            background: #f0f8ff;
+            cursor: pointer;
+            touch-action: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>Учимся играя</h1>
+    <canvas id="clock-canvas"></canvas>
+
+    <script type="module">
+        import init, { ClockGame, debug_state } from './my_clock_game.js';
+
+        async function main() {
+            await init();
+            new ClockGame('clock-canvas');
+            window.debugState = () => debug_state();
+        }
+
+        main().catch(console.error);
+    </script>
+</body>
+</html>

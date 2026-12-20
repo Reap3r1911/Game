@@ -1,0 +1,18 @@
+{
+  "name": "my-clock-game",
+  "type": "module",
+  "collaborators": [
+    "iearl"
+  ],
+  "version": "0.1.0",
+  "files": [
+    "my_clock_game_bg.wasm",
+    "my_clock_game.js",
+    "my_clock_game.d.ts"
+  ],
+  "main": "my_clock_game.js",
+  "types": "my_clock_game.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

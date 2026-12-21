@@ -171,8 +171,9 @@ pub struct ClockApp {
     hour_spring: Spring,
     minute_spring: Spring,
 
-    // Сжатие кнопок-ответов при клике (упругий отклик)
-    btn_press: [f64; 3],
+    // Сжатие кнопок-ответов при клике (упругий отклик). 6 слотов: 3 кнопки
+    // «Который час?» / мини-проверки обучалки + 4 карточки режима «Прошло»
+    btn_press: [f64; 6],
 
     // Мультяшные эффекты
     stars: Vec<StarParticle>,
@@ -244,7 +245,7 @@ impl ClockApp {
             },
             hour_spring: Spring::new(0.0),
             minute_spring: Spring::new(0.0),
-            btn_press: [0.0; 3],
+            btn_press: [0.0; 6],
             stars: Vec::new(),
             bell_shake: 0.0,
             hour_total_deg: 0.0,

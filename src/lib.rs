@@ -306,6 +306,9 @@ impl App {
             }
         }
         if go_menu {
+            // Останавливаем озвучку при выходе в меню: голос не должен
+            // продолжать говорить фразы игры на другом экране (РАС-стандарт)
+            crate::common::stop_speech();
             self.screen = Screen::Menu;
             self.draw();
             return;

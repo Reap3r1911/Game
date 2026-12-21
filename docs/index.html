@@ -83,7 +83,7 @@
     <input id="puzzle-file-input" type="file" accept="image/*" style="display:none">
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000704';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000705';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -310,6 +310,24 @@
         // канваса и гарантированно в контексте доверенного жеста
         window.addEventListener('touchend', unlockTts, { capture: true, passive: true });
         window.addEventListener('click', unlockTts, { capture: true, passive: true });
+
+        // Авто-остановка звука при сворачивании/блокировке экрана:
+        // вкладка скрыта — телефон не должен продолжать говорить/петь
+        // (РАС: звук без контроля недопустим). Чистим и pending-фразу,
+        // иначе unlockTts перезапустит её при возврате на вкладку.
+        function stopAllOnHide() {
+            window.__pendingSpeakText = "";
+            if (window.speechSynthesis) {
+                try { window.speechSynthesis.cancel(); } catch (e) {}
+            }
+            if (typeof window.__appStopSound === 'function') {
+                try { window.__appStopSound(); } catch (e) {}
+            }
+        }
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) stopAllOnHide();
+        });
+        window.addEventListener('pagehide', stopAllOnHide);
 
         // ---------- «📷 Своё фото» для пазлов ----------
         // Rust вызывает __pickPuzzleImage() по нажатию кнопки; выбор файла —

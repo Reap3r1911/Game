@@ -138,6 +138,9 @@ struct State {
     phrase: Vec<usize>,
     /// Индекс карточки, подсвеченной зелёным контуром (момент нажатия)
     highlight: Option<(usize, f64)>,
+    /// Идёт ли озвучка фразы/карточки (кнопка 🔊 становится ⏹ Стоп:
+    /// повторное нажатие мгновенно глушит чтение длинной фразы)
+    phrase_speaking: bool,
 }
 
 /// Приложение раздела «Карточки просьб»
@@ -164,6 +167,7 @@ impl PecsApp {
                 category: Category::Basic,
                 phrase: Vec::new(),
                 highlight: None,
+                phrase_speaking: false,
             },
             btn_press: [0.0; 14],
             last_frame_ms: js_sys::Date::now(),
@@ -258,17 +262,24 @@ impl PecsApp {
                     self.state.category = *cat;
                     // Полоса фразы очищается при смене категории
                     self.state.phrase.clear();
+                    self.state.phrase_speaking = false;
                     self.state.highlight = None;
                 }
                 return;
             }
         }
 
-        // Кнопка озвучки всей фразы 🔊 — всегда озвучивает (коммуникатор)
+        // Кнопка озвучки всей фразы 🔊 — тумблер: если фраза уже читается,
+        // повторное нажатие мгновенно останавливает её (stop_speech)
         let (sx, sy, sw, sh) = Self::speak_btn_rect();
         if point_in_rect(x, y, sx, sy, sw, sh) {
             self.btn_press[12] = 1.0;
-            self.speak_phrase();
+            if self.state.phrase_speaking {
+                crate::common::stop_speech();
+                self.state.phrase_speaking = false;
+            } else {
+                self.speak_phrase();
+            }
             return;
         }
 
@@ -277,6 +288,7 @@ impl PecsApp {
         if point_in_rect(x, y, cx2, cy2, cw2, ch2) {
             self.btn_press[13] = 1.0;
             self.state.phrase.clear();
+            self.state.phrase_speaking = false;
             self.state.highlight = None;
             return;
         }
@@ -306,12 +318,15 @@ impl PecsApp {
         }
         // Коммуникатор: озвучка ВСЕГДА, независимо от настройки звука
         crate::common::speak(card.speak_text, true);
+        self.state.phrase_speaking = true;
     }
 
-    /// Озвучка всей фразы «Я хочу ...» (кнопка 🔊) — всегда озвучивает
+    /// Озвучка всей фразы «Я хочу ...» (кнопка 🔊) — всегда озвучивает.
+    /// Флаг phrase_speaking: повторное нажатие по кнопке глушит фразу.
     fn speak_phrase(&mut self) {
         if self.state.phrase.is_empty() {
             crate::common::speak("Нажми на карточку", true);
+            self.state.phrase_speaking = true;
             return;
         }
         let cards = self.cards();
@@ -323,6 +338,7 @@ impl PecsApp {
             text.push_str(cards[idx].speak_text);
         }
         crate::common::speak(&text, true);
+        self.state.phrase_speaking = true;
     }
 
     pub fn on_mouse_move(&mut self, _x: f64, _y: f64) {}
@@ -376,6 +392,7 @@ impl PecsApp {
 
         // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
         draw_help_button(&ctx);
+        draw_stop_button(&ctx, crate::app_settings().1);
 
         // Модальное окно подсказки — поверх всех элементов экрана
         if self.show_help {
@@ -401,12 +418,8 @@ impl PecsApp {
         let tw = text_width(&ctx, label);
         let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
 
-        // Заголовок раздела по центру App Bar
-        ctx.set_fill_style_str("#263238");
-        ctx.set_font("bold 18px Arial");
-        let title = "Карточки просьб";
-        let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
+        // Заголовок раздела, центрированный в области x=68..304 App Bar
+        draw_app_bar_title(&ctx, "Карточки просьб");
 
         // Сегментированный переключатель категорий (5 вкладок)
         {
@@ -478,7 +491,7 @@ impl PecsApp {
         ctx.set_line_width(2.0);
         ctx.stroke();
         ctx.set_font(&format!("18px {}", EMOJI_FONT));
-        let _ = ctx.fill_text("🔊", -10.0, 7.0);
+        let _ = ctx.fill_text(if self.state.phrase_speaking { "⏹" } else { "🔊" }, -10.0, 7.0);
         ctx.restore();
 
         // Кнопка очистки 🧹

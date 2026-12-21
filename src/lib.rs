@@ -4,6 +4,7 @@
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, PointerEvent};
+use crate::common::point_in_rect;
 
 mod utils;
 mod common;
@@ -736,6 +737,26 @@ impl App {
         // игр (озвучка похвалы «серия из 5 шагов») читают его через
         // shared_score_total() — без APP.borrow() (иначе RefCell-панника)
         SCORE_SNAPSHOT.with(|c| c.set(self.score.total));
+        // Кнопка мгновенного стопа/переключения звука в App Bar
+        // (x=310..354, y=16..60) — ДО передачи клика в текущий экран:
+        // тишина наступает мгновенно (stop_speech + stop_sound), затем
+        // переключаем sound_enabled. При выключении подтверждение НЕ
+        // озвучиваем (иначе ребёнок услышит фразу после «выключения»).
+        {
+            let (sx, sy, sw, sh) = crate::common::stop_button_rect();
+            if point_in_rect(x, y, sx, sy, sw, sh) {
+                crate::common::stop_speech();
+                crate::common::stop_sound();
+                self.settings.sound_enabled = !self.settings.sound_enabled;
+                self.settings.save();
+                SETTINGS_SNAPSHOT.with(|c| c.set((self.settings.quiet_mode, self.settings.sound_enabled)));
+                if self.settings.sound_enabled {
+                    crate::common::speak("Звук включён", true);
+                }
+                self.draw();
+                return;
+            }
+        }
         let mut new_screen = None;
         let mut need_redraw = false;
         {
@@ -1212,6 +1233,9 @@ mod menu {
 
         // Бейдж общего счёта звёзд (справа вверху, как в играх)
         draw_score_badge(shared);
+
+        // Кнопка мгновенного стопа/переключения звука (x=310..354, y=16..60)
+        crate::common::draw_stop_button(&ctx, shared.settings.sound_enabled);
 
         // Кнопка сброса счёта (плашка подтверждения рисуется поверх карточек в конце)
         draw_reset_button(shared);
@@ -1725,10 +1749,11 @@ mod menu {
         // Тактильная капсула без серой рамки: тёплый бортик-тень снизу
         draw_tactile_card(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0, "#fff8e1", "#f9a825");
         let num = format!("{}", shared.score.total);
-        ctx.set_font("bold 20px Arial");
+        // Узкая капсула (w=42): шрифт/звезда уменьшаются при 3+ цифрах,
+        // чтобы «⭐ 999» не вылезало за край экрана
+        let (font_px, star_r, gap) = if num.len() <= 2 { (20.0, 8.0, 6.0) } else { (16.0, 7.0, 4.0) };
+        ctx.set_font(&format!("bold {}px Arial", font_px));
         let nw = text_width(&ctx, &num);
-        let star_r = 8.0;
-        let gap = 6.0;
         let total_w = star_r * 2.0 + gap + nw;
         let start_x = -total_w / 2.0;
         draw_star(&ctx, start_x + star_r, 0.0, star_r);

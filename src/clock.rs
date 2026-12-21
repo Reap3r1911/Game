@@ -589,6 +589,7 @@ impl ClockApp {
         // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
         let ctx = self.ctx.clone();
         draw_help_button(&ctx);
+        draw_stop_button(&ctx, crate::app_settings().1);
         // Модальное окно подсказки — поверх всего
         if self.show_help {
             let help_text = match self.state.mode {
@@ -715,16 +716,9 @@ impl ClockApp {
     }
 
     fn draw_top_buttons(&mut self) {
-        // Заголовок раздела в единой верхней панели App Bar (y=16..60): по центру
-        // между кнопкой «🏠» слева и бейджем звёзд справа
-        {
-            let ctx = self.ctx.clone();
-            ctx.set_fill_style_str("#263238");
-            ctx.set_font("bold 20px Arial");
-            let title = "Мои часы";
-            let tw = text_width(&ctx, title);
-            let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
-        }
+        // Заголовок раздела в единой верхней панели App Bar (y=16..60):
+        // центрируется в свободной области x=68..304 (draw_app_bar_title)
+        draw_app_bar_title(&self.ctx, "Мои часы");
 
         // Единый сегментированный переключатель режимов (подложка-капсула +
         // активная вкладка #1976d2 с белым текстом). 5 вкладок: «Время»,

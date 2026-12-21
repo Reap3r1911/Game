@@ -289,6 +289,7 @@ impl PuzzlesApp {
         self.draw_menu_button();
         crate::menu::draw_score_badge(shared);
         draw_help_button(&ctx);
+        draw_stop_button(&ctx, crate::app_settings().1);
 
         // Модальное окно подсказки — поверх всех элементов экрана
         if self.show_help {

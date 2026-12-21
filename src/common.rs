@@ -339,6 +339,19 @@ pub fn stop_speech() {
     }
 }
 
+/// Останавливает все звуки/ноты металлофона (JS-хелпер `window.__appStopSound()`).
+/// Центральная точка мгновенного стопа: кнопка App Bar, выход в меню.
+/// Безопасен: если API недоступен — тихо игнорирует без паники.
+pub fn stop_sound() {
+    let Some(window) = web_sys::window() else { return };
+    if let Ok(f) = js_sys::Reflect::get(&window, &js_sys::JsString::from("__appStopSound")) {
+        if f.is_function() {
+            let f: js_sys::Function = f.into();
+            let _ = f.call0(&window);
+        }
+    }
+}
+
 /// Читаает строку диагностики синтеза речи из `window.__ttsStatus` (обновляется
 /// JS-хелперами в docs/index.html). Пуста, если диагностика ещё не готова.
 pub fn tts_status() -> String {
@@ -467,8 +480,39 @@ pub fn draw_help_modal(ctx: &CanvasRenderingContext2d, title: &str, text: &str) 
 
 #[allow(dead_code)]
 pub fn score_badge_rect() -> (f64, f64, f64, f64) {
-    // Единая верхняя панель (App Bar): правый край — бейдж «⭐ N» на линии y=16..60
-    (316.0, 16.0, 88.0, 44.0)
+    // Единая верхняя панель (App Bar): правый край — бейдж «⭐ N» на линии y=16..60.
+    // Сдвинут вправо (362), чтобы освободить место кнопке стопа (310..354).
+    (362.0, 16.0, 42.0, 44.0)
+}
+
+/// Прямоугольник кнопки мгновенного стопа/переключения звука в App Bar:
+/// 44×44, x=310..354, y=16..60 — между заголовком (68..304) и бейджем счёта.
+/// Единый для всех разделов; клик обрабатывается централизованно в lib.rs.
+pub fn stop_button_rect() -> (f64, f64, f64, f64) {
+    (310.0, 16.0, 44.0, 44.0)
+}
+
+/// Тактильная кнопка стопа/переключения звука: 🔊 (включено) / 🔇 (выключено).
+/// Нажатие мгновенно глушит речь и ноты и переключает sound_enabled.
+pub fn draw_stop_button(ctx: &CanvasRenderingContext2d, sound_on: bool) {
+    let (bx, by, bw, bh) = stop_button_rect();
+    draw_tactile_card(ctx, bx, by, bw, bh, 12.0, "#ffffff", "#cfd8dc");
+    ctx.set_fill_style_str("#37474f");
+    ctx.set_font("20px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Arial");
+    let icon = if sound_on { "🔊" } else { "🔇" };
+    let tw = text_width(ctx, icon);
+    let _ = ctx.fill_text(icon, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
+}
+
+/// Заголовок раздела в App Bar, аккуратно центрированный в свободной области
+/// x=68..304 (между «?», x=72..116, и кнопкой стопа, x=310): длинные названия
+/// («Карточки просьб», «Понятия и сравнение») не наезжают на кнопки.
+pub fn draw_app_bar_title(ctx: &CanvasRenderingContext2d, title: &str) {
+    ctx.set_fill_style_str("#263238");
+    ctx.set_font("bold 19px Arial");
+    let tw = text_width(ctx, title);
+    let x = 68.0 + ((304.0 - 68.0 - tw) / 2.0).max(0.0);
+    let _ = ctx.fill_text(title, x, 44.0);
 }
 
 /// Прямоугольник тактильной кнопки «🏠 Меню» в левой части App Bar.

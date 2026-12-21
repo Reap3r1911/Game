@@ -5,7 +5,9 @@
 //!    ~15мс, release ~450мс, gain ~0.25) и видит всплывающую ноту/звёздочку;
 //! 2) «Повтори мелодию» — приложение проигрывает короткую добрую мелодию
 //!    (3–4 ноты из 11 фрагментов через Shuffle Bag), ребёнок повторяет её
-//!    по памяти. Кнопка «🔊 Послушать ещё раз» всегда доступна; после 2 ошибок
+//!    по памяти. Кнопка «🔊 Послушать ещё раз» всегда доступна; во время
+//!    авто-показа она становится «⏹ Стоп» (мгновенно глушит ноты и передаёт
+//!    ход ребёнку); после 2 ошибок
 //!    подряд нужная пластина мягко подсвечивается зелёным контуром #66bb6a;
 //!    за сыгранную мелодию — похвала «Отлично! Красиво сыграно!» и +1 звезда.
 
@@ -306,6 +308,7 @@ impl MusicApp {
         self.draw_menu_button();
         crate::menu::draw_score_badge(shared);
         draw_help_button(&ctx);
+        draw_stop_button(&ctx, crate::app_settings().1);
 
         // Модальное окно подсказки — поверх всех элементов экрана
         if self.show_help {
@@ -329,14 +332,10 @@ impl MusicApp {
         let _ = ctx.fill_text(label, 16.0 + (48.0 - tw) / 2.0, 16.0 + 44.0 / 2.0 + 7.0);
     }
 
-    /// Заголовок раздела — в единой верхней панели App Bar (y=16..60)
+    /// Заголовок раздела — в единой верхней панели App Bar (y=16..60),
+    /// центрированный в области x=68..304 (draw_app_bar_title)
     fn draw_header(&mut self) {
-        let ctx = self.ctx.clone();
-        ctx.set_fill_style_str("#263238");
-        ctx.set_font("bold 21px Arial");
-        let title = "Музыка";
-        let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
+        draw_app_bar_title(&self.ctx, "Музыка");
     }
 
     /// Переключатель режимов: «Свободная игра» / «Повтори мелодию»
@@ -435,12 +434,13 @@ impl MusicApp {
         }
     }
 
-    /// Кнопка «🔊 Послушать ещё раз» (только в режиме «Повтори мелодию»)
+    /// Кнопка «⏹ Стоп» во время авто-показа (фаза 1) / «🔊 Послушать ещё раз»
+    /// в остальное время (только в режиме «Повтори мелодию»)
     fn draw_listen_button(&mut self) {
         let ctx = self.ctx.clone();
         let (bx, by, bw, bh) = Self::listen_btn_rect();
-        // Во время проигрывания примера кнопка приглушена (не мешает)
-        let playing = self.state.phase == 1;
+        // demo_playing: идёт авто-показ нот — кнопка превращается в «⏹ Стоп"
+        let demo_playing = self.state.phase == 1;
         draw_tactile_card(
             &ctx,
             bx,
@@ -448,12 +448,12 @@ impl MusicApp {
             bw,
             bh,
             14.0,
-            if playing { "#eceff1" } else { "#e3f2fd" },
-            if playing { "#cfd8dc" } else { "#90caf9" },
+            if demo_playing { "#ffe0b2" } else { "#e3f2fd" },
+            if demo_playing { "#ffb74d" } else { "#90caf9" },
         );
-        ctx.set_fill_style_str(if playing { "#90a4ae" } else { "#1565c0" });
+        ctx.set_fill_style_str(if demo_playing { "#e65100" } else { "#1565c0" });
         ctx.set_font(&format!("bold 15px {}", EMOJI_FONT));
-        let label = "🔊 Послушать ещё раз";
+        let label = if demo_playing { "⏹ Стоп" } else { "🔊 Послушать ещё раз" };
         let tw = text_width(&ctx, label);
         let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
     }
@@ -568,12 +568,20 @@ impl MusicApp {
             }
         }
 
-        // Кнопка «🔊 Послушать ещё раз» (режим повтора)
+        // Кнопка «⏹ Стоп» (во время демо) / «🔊 Послушать ещё раз» (режим повтора)
         if self.state.mode == 1 {
             let (bx, by, bw, bh) = Self::listen_btn_rect();
             if point_in_rect(x, y, bx, by, bw, bh) {
-                // Перезапускаем пример мелодии (кнопка всегда доступна в фазе 2)
-                if self.state.phase == 2 || self.state.phase == 0 {
+                if self.state.phase == 1 {
+                    // Мгновенный стоп авто-показа: глушим ноты, сбрасываем
+                    // очередь демо и сразу передаём ход ребёнку (фаза 2)
+                    self.stop_sound();
+                    self.state.play_idx = -1;
+                    self.state.play_queue.clear();
+                    self.state.done_at = None;
+                    self.state.start_repeat();
+                } else if self.state.phase == 2 || self.state.phase == 0 {
+                    // Перезапуск примера мелодии (кнопка всегда доступна в фазе 2)
                     self.state.start_playback();
                     crate::common::speak("Слушай внимательно!", Self::sound_on());
                 }

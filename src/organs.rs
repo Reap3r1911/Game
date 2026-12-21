@@ -38,8 +38,8 @@ enum IconKind {
 
 const ORGANS: [Organ; 6] = [
     Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 244.0, r: 28.0, color: "#f8bbd0" },
-    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 328.0, r: 30.0, color: "#b3e5fc" },
-    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 218.0, cy: 372.0, r: 21.0, color: "#ef9a9a" },
+    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 332.0, r: 44.0, color: "#b3e5fc" },
+    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 226.0, cy: 368.0, r: 20.0, color: "#ef9a9a" },
     Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 180.0, cy: 418.0, r: 23.0, color: "#ce93d8" },
     Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 236.0, cy: 420.0, r: 24.0, color: "#ffcc80" },
     Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 468.0, r: 24.0, color: "#a5d6a7" },
@@ -278,105 +278,71 @@ impl OrgansApp {
         let body = "#fde8d7";
         let outline = "#e8b98a";
 
-        // Голова (центр 246 — строго ниже вопроса y=195 и переключателя y=135..175)
+        // Голова (центр 244 — строго ниже вопроса y=195 и переключателя y=135..175)
         ctx.begin_path();
-        let _ = ctx.arc(210.0, 246.0, 40.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.arc(210.0, 244.0, 38.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.set_line_width(3.0);
         ctx.stroke();
 
-        // Шея
+        // Единый слитный контур: шея -> плечо -> рука -> кисть -> подмышка ->
+        // бок туловища -> нога -> ступня -> центр -> вторая нога -> второй бок ->
+        // вторая рука -> шея. Один непрерывный путь, fill + stroke.
         ctx.begin_path();
-        round_rect(&ctx, 198.0, 283.0, 24.0, 16.0, 5.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-
-        // Туловище: плавные округлые плечи, чуть шире в груди, сужение к талии.
-        // Рисуем одним путём: плечевой пояс -> бока -> низ живота.
-        ctx.begin_path();
-        ctx.move_to(160.0, 310.0);
-        // Левое плечо (плавная дуга вверх-внутрь)
-        ctx.bezier_curve_to(158.0, 300.0, 168.0, 294.0, 182.0, 294.0);
-        // Линия плеч к шее
-        ctx.line_to(238.0, 294.0);
-        // Правое плечо
-        ctx.bezier_curve_to(252.0, 294.0, 262.0, 300.0, 260.0, 310.0);
-        // Правый бок: грудная клетка чуть шире, талия уже
-        ctx.bezier_curve_to(268.0, 340.0, 266.0, 380.0, 258.0, 410.0);
-        ctx.bezier_curve_to(252.0, 435.0, 250.0, 460.0, 252.0, 480.0);
-        // Низ живота (скруглённый)
-        ctx.bezier_curve_to(254.0, 494.0, 240.0, 500.0, 210.0, 500.0);
-        ctx.bezier_curve_to(180.0, 500.0, 166.0, 494.0, 168.0, 480.0);
-        // Левый бок (симметрично)
-        ctx.bezier_curve_to(170.0, 460.0, 168.0, 435.0, 162.0, 410.0);
-        ctx.bezier_curve_to(154.0, 380.0, 152.0, 340.0, 160.0, 310.0);
+        // Старт: левый край шеи
+        ctx.move_to(198.0, 278.0);
+        // Левое плечо (плавная дуга вниз-наружу)
+        ctx.bezier_curve_to(186.0, 282.0, 172.0, 288.0, 164.0, 298.0);
+        // Внешняя линия левой руки (вниз)
+        ctx.bezier_curve_to(156.0, 310.0, 152.0, 330.0, 150.0, 360.0);
+        ctx.bezier_curve_to(148.0, 395.0, 147.0, 420.0, 148.0, 438.0);
+        // Закруглённая кисть левой руки
+        ctx.bezier_curve_to(148.0, 452.0, 156.0, 458.0, 164.0, 452.0);
+        ctx.bezier_curve_to(170.0, 447.0, 172.0, 438.0, 171.0, 428.0);
+        // Внутренняя линия левой руки (вверх к подмышке)
+        ctx.bezier_curve_to(170.0, 400.0, 171.0, 370.0, 173.0, 345.0);
+        // Плавный левый бок туловища (грудь чуть шире, талия уже)
+        ctx.bezier_curve_to(175.0, 380.0, 172.0, 420.0, 176.0, 455.0);
+        ctx.bezier_curve_to(178.0, 475.0, 180.0, 490.0, 182.0, 500.0);
+        // Внешняя линия левой ноги (вниз)
+        ctx.bezier_curve_to(183.0, 525.0, 183.0, 555.0, 182.0, 578.0);
+        // Закруглённая ступня левой ноги
+        ctx.bezier_curve_to(181.0, 590.0, 172.0, 594.0, 164.0, 592.0);
+        ctx.bezier_curve_to(158.0, 590.0, 158.0, 582.0, 164.0, 578.0);
+        // Внутренняя линия левой ноги (вверх к центру)
+        ctx.bezier_curve_to(172.0, 574.0, 186.0, 570.0, 196.0, 566.0);
+        ctx.bezier_curve_to(202.0, 563.0, 206.0, 558.0, 208.0, 552.0);
+        // Центр: низ живота
+        ctx.line_to(212.0, 552.0);
+        // Внутренняя линия правой ноги (вниз)
+        ctx.bezier_curve_to(214.0, 558.0, 218.0, 563.0, 224.0, 566.0);
+        ctx.bezier_curve_to(234.0, 570.0, 248.0, 574.0, 256.0, 578.0);
+        // Закруглённая ступня правой ноги
+        ctx.bezier_curve_to(262.0, 582.0, 262.0, 590.0, 256.0, 592.0);
+        ctx.bezier_curve_to(248.0, 594.0, 239.0, 590.0, 238.0, 578.0);
+        // Внешняя линия правой ноги (вверх)
+        ctx.bezier_curve_to(237.0, 555.0, 237.0, 525.0, 238.0, 500.0);
+        // Правый бок туловища (симметрично левому)
+        ctx.bezier_curve_to(240.0, 490.0, 242.0, 475.0, 244.0, 455.0);
+        ctx.bezier_curve_to(248.0, 420.0, 245.0, 380.0, 247.0, 345.0);
+        // Внутренняя линия правой руки (вниз к кисти)
+        ctx.bezier_curve_to(249.0, 370.0, 250.0, 400.0, 249.0, 428.0);
+        // Закруглённая кисть правой руки
+        ctx.bezier_curve_to(248.0, 438.0, 250.0, 447.0, 256.0, 452.0);
+        ctx.bezier_curve_to(264.0, 458.0, 272.0, 452.0, 272.0, 438.0);
+        // Внешняя линия правой руки (вверх)
+        ctx.bezier_curve_to(273.0, 420.0, 272.0, 395.0, 270.0, 360.0);
+        ctx.bezier_curve_to(268.0, 330.0, 264.0, 310.0, 256.0, 298.0);
+        // Правое плечо (плавная дуга к шее)
+        ctx.bezier_curve_to(248.0, 288.0, 234.0, 282.0, 222.0, 278.0);
+        // Линия шеи (замыкаем контур)
         ctx.close_path();
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.set_line_width(3.0);
-        ctx.stroke();
-
-        // Руки: аккуратные, с закруглёнными кистями (капля-овал на конце)
-        // Левая рука
-        ctx.begin_path();
-        round_rect(&ctx, 126.0, 306.0, 26.0, 130.0, 13.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-        // Кисть левой руки (закруглённая)
-        ctx.begin_path();
-        let _ = ctx.ellipse(139.0, 442.0, 14.0, 16.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-        // Правая рука
-        ctx.begin_path();
-        round_rect(&ctx, 268.0, 306.0, 26.0, 130.0, 13.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-        // Кисть правой руки
-        ctx.begin_path();
-        let _ = ctx.ellipse(281.0, 442.0, 14.0, 16.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-
-        // Ноги: пропорциональные, со ступнями
-        // Левая нога
-        ctx.begin_path();
-        round_rect(&ctx, 172.0, 496.0, 32.0, 96.0, 16.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-        // Ступня левой ноги
-        ctx.begin_path();
-        round_rect(&ctx, 164.0, 584.0, 44.0, 18.0, 9.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-        // Правая нога
-        ctx.begin_path();
-        round_rect(&ctx, 216.0, 496.0, 32.0, 96.0, 16.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
-        ctx.stroke();
-        // Ступня правой ноги
-        ctx.begin_path();
-        round_rect(&ctx, 212.0, 584.0, 44.0, 18.0, 9.0);
-        ctx.set_fill_style_str(body);
-        ctx.fill();
-        ctx.set_stroke_style_str(outline);
         ctx.stroke();
     }
 
@@ -420,7 +386,7 @@ impl OrgansApp {
             dash.push(&JsValue::from_f64(5.0));
             let _ = ctx.set_line_dash(&dash);
             if organ.icon == IconKind::Kidneys {
-                // Почки: два слота по бокам поясницы (не один кружок внизу!)
+                // Почки: два слота по бокам поясницы, в каждом — ОДНА фасолина
                 ctx.begin_path();
                 let _ = ctx.ellipse(-26.0, 0.0, 18.0, 24.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
@@ -428,13 +394,9 @@ impl OrgansApp {
                 let _ = ctx.ellipse(26.0, 0.0, 18.0, 24.0, -0.15, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
             } else if organ.icon == IconKind::Lungs {
-                // Лёгкие: два отдельных вертикальных овала по бокам груди —
-                // по центру остаётся свободное место для сердца
+                // Лёгкие: один общий широкий горизонтальный овал в грудной клетке
                 ctx.begin_path();
-                let _ = ctx.ellipse(-24.0, 0.0, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
-                ctx.stroke();
-                ctx.begin_path();
-                let _ = ctx.ellipse(24.0, 0.0, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.ellipse(0.0, 0.0, 44.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
             } else {
                 ctx.begin_path();
@@ -444,12 +406,12 @@ impl OrgansApp {
             // Полупрозрачная «призрак-иконка» — намёк, что сюда класть орган
             ctx.set_global_alpha(0.35);
             if organ.icon == IconKind::Kidneys {
-                self.draw_organ_icon(organ.icon, -26.0, 0.0);
-                self.draw_organ_icon(organ.icon, 26.0, 0.0);
+                // В каждом боковом слоте — ровно ОДНА фасолина
+                self.draw_kidney_bean(-26.0, 0.0, 0.15);
+                self.draw_kidney_bean(26.0, 0.0, -0.15);
             } else if organ.icon == IconKind::Lungs {
-                // По одной доле лёгкого в каждом овале
-                self.draw_lung_lobe(-24.0, 0.0);
-                self.draw_lung_lobe(24.0, 0.0);
+                // Две доли с трахеей внутри общего овала
+                self.draw_lung_pair(0.0, 0.0);
             } else {
                 self.draw_organ_icon(organ.icon, 0.0, 0.0);
             }
@@ -457,26 +419,56 @@ impl OrgansApp {
         }
     }
 
-    /// Векторные иконки органов средствами canvas: одинаково красиво
-    /// отображаются на iPhone, Android и ПК (эмодзи 🫁🟤🟥 не поддерживаются)
-    /// Одна доля лёгкого (для режима с двумя отдельными овалами лёгких):
-    /// рисуется внутри каждого овала, по центру груди остаётся место для сердца
-    fn draw_lung_lobe(&self, cx: f64, cy: f64) {
+    /// Пара лёгких: две симметричные розовые доли (#f48fb1) с Y-образной
+    /// трахеей сверху — как в детских атласах и эмодзи 🫁
+    fn draw_lung_pair(&self, cx: f64, cy: f64) {
         let ctx = self.ctx.clone();
         ctx.save();
         let _ = ctx.translate(cx, cy);
-        // Доля лёгкого — мягкий розовый овал с трахеей-ветвью
+        // Левая доля
         ctx.set_fill_style_str("#f48fb1");
         ctx.begin_path();
-        let _ = ctx.ellipse(0.0, 2.0, 9.0, 15.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.ellipse(-13.0, 2.0, 11.0, 16.0, -0.12, 0.0, std::f64::consts::PI * 2.0);
         ctx.fill();
-        // Ветвь трахеи
-        ctx.set_stroke_style_str("#ad1457");
-        ctx.set_line_width(2.0);
+        // Правая доля
         ctx.begin_path();
-        ctx.move_to(0.0, -14.0);
-        ctx.line_to(0.0, -6.0);
+        let _ = ctx.ellipse(13.0, 2.0, 11.0, 16.0, 0.12, 0.0, std::f64::consts::PI * 2.0);
+        ctx.fill();
+        // Y-образная трахея сверху
+        ctx.set_stroke_style_str("#ad1457");
+        ctx.set_line_width(2.5);
+        ctx.begin_path();
+        ctx.move_to(0.0, -18.0);
+        ctx.line_to(0.0, -8.0);
         ctx.stroke();
+        ctx.begin_path();
+        ctx.move_to(0.0, -8.0);
+        ctx.line_to(-9.0, -2.0);
+        ctx.stroke();
+        ctx.begin_path();
+        ctx.move_to(0.0, -8.0);
+        ctx.line_to(9.0, -2.0);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    /// Одна фасолина почки: красно-коричневый боб с выемкой внутрь.
+    /// На карточке рисуется пара, на силуэте — по одной слева и справа.
+    fn draw_kidney_bean(&self, cx: f64, cy: f64, tilt: f64) {
+        let ctx = self.ctx.clone();
+        ctx.save();
+        let _ = ctx.translate(cx, cy);
+        // Фасолина — овал с выемкой (рискуем овалом + «выемка» цветом тела)
+        ctx.set_fill_style_str("#a15c48");
+        ctx.begin_path();
+        let _ = ctx.ellipse(0.0, 0.0, 9.0, 14.0, tilt, 0.0, std::f64::consts::PI * 2.0);
+        ctx.fill();
+        // Выемка внутрь (полукруглым вырезом со стороны центра тела)
+        ctx.set_fill_style_str("#fde8d7");
+        let notch_x = if tilt >= 0.0 { -7.0 } else { 7.0 };
+        ctx.begin_path();
+        let _ = ctx.arc(notch_x, 0.0, 4.5, 0.0, std::f64::consts::PI * 2.0);
+        ctx.fill();
         ctx.restore();
     }
 
@@ -486,108 +478,108 @@ impl OrgansApp {
         let _ = ctx.translate(cx, cy);
         match kind {
             IconKind::Brain => {
-                // Мозг: розоватый «мозговой» овал с извилинами
+                // Мозг: розовый скруглённый овал с волнистым краем и линией
+                // посередине — узнаваемый силуэт мозга (как 🧠)
+                ctx.set_fill_style_str("#f48fb1");
+                ctx.begin_path();
+                let _ = ctx.ellipse(0.0, 0.0, 15.0, 12.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Волнистый край (извилины по контуру)
                 ctx.set_stroke_style_str("#ad1457");
-                ctx.set_line_width(2.0);
+                ctx.set_line_width(1.8);
                 ctx.begin_path();
-                let _ = ctx.arc(-6.0, 0.0, 9.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.move_to(-13.0, -4.0);
+                ctx.bezier_curve_to(-10.0, -9.0, -6.0, -9.0, -4.0, -5.0);
+                ctx.bezier_curve_to(-2.0, -10.0, 2.0, -10.0, 4.0, -5.0);
+                ctx.bezier_curve_to(6.0, -9.0, 10.0, -9.0, 13.0, -4.0);
                 ctx.stroke();
+                // Линия посередине (межполушарная борозда)
                 ctx.begin_path();
-                let _ = ctx.arc(6.0, 0.0, 9.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.move_to(0.0, -11.0);
+                ctx.line_to(0.0, 11.0);
                 ctx.stroke();
-                // Извилины
+                // Пара извилинок внутри
                 ctx.set_line_width(1.5);
                 ctx.begin_path();
-                ctx.move_to(-10.0, -3.0);
-                ctx.line_to(-6.0, 1.0);
-                ctx.line_to(-2.0, -3.0);
+                ctx.move_to(-9.0, 2.0);
+                ctx.bezier_curve_to(-7.0, 5.0, -5.0, 5.0, -3.0, 2.0);
                 ctx.stroke();
                 ctx.begin_path();
-                ctx.move_to(2.0, -3.0);
-                ctx.line_to(6.0, 1.0);
-                ctx.line_to(10.0, -3.0);
+                ctx.move_to(3.0, 2.0);
+                ctx.bezier_curve_to(5.0, 5.0, 7.0, 5.0, 9.0, 2.0);
                 ctx.stroke();
             }
             IconKind::Heart => {
-                // Сердце: два полукруга + низ треугольником
-                ctx.set_fill_style_str("#c62828");
+                // Сердце: классическое яркое красное сердце (#e53935)
+                ctx.set_fill_style_str("#e53935");
                 ctx.begin_path();
-                let _ = ctx.arc(-5.0, -3.0, 6.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(-6.0, -4.0, 7.5, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                let _ = ctx.arc(5.0, -3.0, 6.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(6.0, -4.0, 7.5, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                ctx.move_to(-10.5, -1.0);
-                ctx.line_to(0.0, 11.0);
-                ctx.line_to(10.5, -1.0);
+                ctx.move_to(-13.0, -1.5);
+                ctx.line_to(0.0, 13.0);
+                ctx.line_to(13.0, -1.5);
                 ctx.close_path();
                 ctx.fill();
             }
             IconKind::Lungs => {
-                // Лёгкие: две розовые доли с трахеей
-                ctx.set_fill_style_str("#f48fb1");
-                ctx.begin_path();
-                let _ = ctx.ellipse(-7.0, 2.0, 6.5, 10.0, -0.15, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
-                ctx.begin_path();
-                let _ = ctx.ellipse(7.0, 2.0, 6.5, 10.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
-                // Трахея
-                ctx.set_stroke_style_str("#ad1457");
-                ctx.set_line_width(2.5);
-                ctx.begin_path();
-                ctx.move_to(0.0, -12.0);
-                ctx.line_to(0.0, -4.0);
-                ctx.stroke();
-                ctx.begin_path();
-                ctx.move_to(0.0, -4.0);
-                ctx.line_to(-5.0, 0.0);
-                ctx.stroke();
-                ctx.begin_path();
-                ctx.move_to(0.0, -4.0);
-                ctx.line_to(5.0, 0.0);
-                ctx.stroke();
+                // Лёгкие: две симметричные розовые доли с Y-образной трахеей
+                self.draw_lung_pair(0.0, 0.0);
             }
             IconKind::Stomach => {
-                // Желудок: контур «мешочка» с переходом в пищевод
-                ctx.set_stroke_style_str("#e65100");
+                // Желудок: узнаваемый заполненный оранжевый «мешочек»
+                // (буква J / фасоль) с входной и выходной трубочкой
+                ctx.set_fill_style_str("#ff8a65");
+                ctx.begin_path();
+                ctx.move_to(-6.0, -12.0);
+                ctx.bezier_curve_to(-14.0, -8.0, -15.0, 4.0, -8.0, 10.0);
+                ctx.bezier_curve_to(-2.0, 15.0, 8.0, 13.0, 11.0, 6.0);
+                ctx.bezier_curve_to(13.0, 1.0, 10.0, -4.0, 5.0, -5.0);
+                ctx.bezier_curve_to(2.0, -6.0, 0.0, -9.0, 0.0, -12.0);
+                ctx.close_path();
+                ctx.fill();
+                // Контур
+                ctx.set_stroke_style_str("#d84315");
+                ctx.set_line_width(2.0);
+                ctx.begin_path();
+                ctx.move_to(-6.0, -12.0);
+                ctx.bezier_curve_to(-14.0, -8.0, -15.0, 4.0, -8.0, 10.0);
+                ctx.bezier_curve_to(-2.0, 15.0, 8.0, 13.0, 11.0, 6.0);
+                ctx.bezier_curve_to(13.0, 1.0, 10.0, -4.0, 5.0, -5.0);
+                ctx.bezier_curve_to(2.0, -6.0, 0.0, -9.0, 0.0, -12.0);
+                ctx.stroke();
+                // Входная трубочка (пищевод) сверху
                 ctx.set_line_width(2.5);
                 ctx.begin_path();
-                ctx.move_to(-4.0, -12.0);
-                ctx.bezier_curve_to(-12.0, -8.0, -12.0, 6.0, -4.0, 10.0);
-                ctx.bezier_curve_to(4.0, 13.0, 11.0, 8.0, 10.0, 0.0);
-                ctx.bezier_curve_to(9.0, -6.0, 4.0, -8.0, 2.0, -12.0);
+                ctx.move_to(-3.0, -12.0);
+                ctx.line_to(-3.0, -17.0);
+                ctx.stroke();
+                // Выходная трубочка снизу
+                ctx.begin_path();
+                ctx.move_to(9.0, 8.0);
+                ctx.line_to(13.0, 12.0);
                 ctx.stroke();
             }
             IconKind::Liver => {
-                // Печень: контур крупного «клина»
-                ctx.set_fill_style_str("#8d6e63");
+                // Печень: гладкий красно-коричневый клин со скруглёнными углами
+                ctx.set_fill_style_str("#a15c48");
                 ctx.begin_path();
-                ctx.move_to(-12.0, -4.0);
-                ctx.bezier_curve_to(-6.0, -10.0, 8.0, -10.0, 12.0, -2.0);
-                ctx.bezier_curve_to(13.0, 4.0, 6.0, 9.0, -2.0, 8.0);
-                ctx.bezier_curve_to(-9.0, 7.0, -13.0, 2.0, -12.0, -4.0);
+                ctx.move_to(-13.0, -5.0);
+                ctx.bezier_curve_to(-8.0, -11.0, 6.0, -12.0, 12.0, -6.0);
+                ctx.bezier_curve_to(15.0, -2.0, 14.0, 4.0, 9.0, 8.0);
+                ctx.bezier_curve_to(3.0, 12.0, -6.0, 11.0, -11.0, 6.0);
+                ctx.bezier_curve_to(-14.0, 2.0, -15.0, -1.0, -13.0, -5.0);
                 ctx.close_path();
                 ctx.fill();
             }
             IconKind::Kidneys => {
-                // Почки: два боба с мочеточниками
-                ctx.set_fill_style_str("#558b2f");
-                ctx.begin_path();
-                let _ = ctx.ellipse(-7.0, 0.0, 5.0, 9.0, 0.2, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
-                ctx.begin_path();
-                let _ = ctx.ellipse(7.0, 0.0, 5.0, 9.0, -0.2, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
-                // Впадины (рисуются цветом органа — «бобовая» форма)
-                ctx.set_fill_style_str("#a5d6a7");
-                ctx.begin_path();
-                let _ = ctx.arc(-3.5, 0.0, 2.5, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
-                ctx.begin_path();
-                let _ = ctx.arc(10.5, 0.0, 2.5, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
+                // Почки: пара аккуратных красно-коричневых фасолинок
+                // с выемкой внутрь (на силуэте рисуется по одной)
+                self.draw_kidney_bean(-8.0, 0.0, 0.2);
+                self.draw_kidney_bean(8.0, 0.0, -0.2);
             }
         }
         ctx.restore();
@@ -704,7 +696,7 @@ impl OrgansApp {
                 ctx.fill();
                 ctx.restore();
             }
-            // Мягкий овал органа (почки и лёгкие — два овала по бокам)
+            // Мягкий овал органа (почки — два боковых слота, лёгкие — общий овал)
             if organ.icon == IconKind::Kidneys {
                 ctx.begin_path();
                 let _ = ctx.ellipse(organ.cx - 26.0, organ.cy, 18.0, 24.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
@@ -720,27 +712,20 @@ impl OrgansApp {
                 ctx.set_stroke_style_str(if selected { "#f9a825" } else { "#8d6e63" });
                 ctx.set_line_width(if selected { 3.0 } else { 2.0 });
                 ctx.stroke();
-                self.draw_organ_icon(organ.icon, organ.cx - 26.0, organ.cy);
-                self.draw_organ_icon(organ.icon, organ.cx + 26.0, organ.cy);
+                // В каждом боковом овале — ровно ОДНА фасолина (не пара!)
+                self.draw_kidney_bean(organ.cx - 26.0, organ.cy, 0.15);
+                self.draw_kidney_bean(organ.cx + 26.0, organ.cy, -0.15);
             } else if organ.icon == IconKind::Lungs {
-                // Лёгкие: два отдельных вертикальных овала — сердце не наезжает
+                // Лёгкие: один общий широкий горизонтальный овал в грудной клетке
                 ctx.begin_path();
-                let _ = ctx.ellipse(organ.cx - 24.0, organ.cy, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.ellipse(organ.cx, organ.cy, 44.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(organ.color);
                 ctx.fill();
                 ctx.set_stroke_style_str(if selected { "#f9a825" } else { "#8d6e63" });
                 ctx.set_line_width(if selected { 3.0 } else { 2.0 });
                 ctx.stroke();
-                ctx.begin_path();
-                let _ = ctx.ellipse(organ.cx + 24.0, organ.cy, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
-                ctx.set_fill_style_str(organ.color);
-                ctx.fill();
-                ctx.set_stroke_style_str(if selected { "#f9a825" } else { "#8d6e63" });
-                ctx.set_line_width(if selected { 3.0 } else { 2.0 });
-                ctx.stroke();
-                // По одной доле лёгкого внутри каждого овала
-                self.draw_lung_lobe(organ.cx - 24.0, organ.cy);
-                self.draw_lung_lobe(organ.cx + 24.0, organ.cy);
+                // Две доли с Y-образной трахеей внутри общего овала
+                self.draw_lung_pair(organ.cx, organ.cy);
             } else {
                 ctx.begin_path();
                 let _ = ctx.ellipse(organ.cx, organ.cy, organ.r, organ.r * 0.82, 0.0, 0.0, std::f64::consts::PI * 2.0);

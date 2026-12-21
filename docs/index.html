@@ -81,9 +81,12 @@
     <canvas id="puzzle-source-canvas" width="300" height="300" style="display:none"></canvas>
     <!-- Скрытый выбор файла для кнопки «📷 Своё фото» в разделе «Пазлы» -->
     <input id="puzzle-file-input" type="file" accept="image/*" style="display:none">
+    <!-- Оффскрин-канвас раскраски 320×320: JS рисует SVG-контуры и заливает Flood Fill -->
+    <canvas id="coloring-canvas" width="320" height="320" style="display:none"></canvas>
+    <input id="coloring-file-input" type="file" accept="image/*" style="display:none">
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000705';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000706';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -512,6 +515,277 @@
                 }
             } catch (e) {}
         };
+
+        // ---------- «Раскраска»: Flood Fill по векторным SVG-контурам ----------
+        // Скрытый канвас 320×320: Rust рисует его по центру (50,165,320×320).
+        // Все зоны замкнуты толстым контуром #1e293b (4px) на белом фоне —
+        // flood fill по ImageData заливает только выбранную область и не
+        // перекрашивает тёмные линии (r,g,b < 90).
+        const COLORING_W = 320, COLORING_H = 320;
+        const COLORING_OUTLINE = '#1e293b';
+        function coloringSvg(paths) {
+            return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">'
+                + '<rect x="0" y="0" width="320" height="320" fill="#ffffff"/>'
+                + paths.map(function (d) {
+                    return '<path d="' + d + '" fill="#ffffff" stroke="' + COLORING_OUTLINE + '" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>';
+                }).join('') + '</svg>';
+        }
+        // Круг через две кубические кривые Безье (kappa = 0.5522847498)
+        function cCircle(cx, cy, r) {
+            var k = 0.5522847498 * r;
+            return 'M ' + (cx - r) + ' ' + cy
+                + ' C ' + (cx - r) + ' ' + (cy - k) + ', ' + (cx - k) + ' ' + (cy - r) + ', ' + cx + ' ' + (cy - r)
+                + ' C ' + (cx + k) + ' ' + (cy - r) + ', ' + (cx + r) + ' ' + (cy - k) + ', ' + (cx + r) + ' ' + cy
+                + ' C ' + (cx + r) + ' ' + (cy + k) + ', ' + (cx + k) + ' ' + (cy + r) + ', ' + cx + ' ' + (cy + r)
+                + ' C ' + (cx - k) + ' ' + (cy + r) + ', ' + (cx - r) + ' ' + (cy + k) + ', ' + (cx - r) + ' ' + cy + ' Z';
+        }
+        function cEllipse(cx, cy, rx, ry) {
+            var kx = 0.5522847498 * rx, ky = 0.5522847498 * ry;
+            return 'M ' + (cx - rx) + ' ' + cy
+                + ' C ' + (cx - rx) + ' ' + (cy - ky) + ', ' + (cx - kx) + ' ' + (cy - ry) + ', ' + cx + ' ' + (cy - ry)
+                + ' C ' + (cx + kx) + ' ' + (cy - ry) + ', ' + (cx + rx) + ' ' + (cy - ky) + ', ' + (cx + rx) + ' ' + cy
+                + ' C ' + (cx + rx) + ' ' + (cy + ky) + ', ' + (cx + kx) + ' ' + (cy + ry) + ', ' + cx + ' ' + (cy + ry)
+                + ' C ' + (cx - kx) + ' ' + (cy + ry) + ', ' + (cx - rx) + ' ' + (cy + ky) + ', ' + (cx - rx) + ' ' + cy + ' Z';
+        }
+        function cLine(x1, y1, x2, y2) { return 'M ' + x1 + ' ' + y1 + ' L ' + x2 + ' ' + y2; }
+        function cQuad(x1, y1, cx, cy, x2, y2) { return 'M ' + x1 + ' ' + y1 + ' Q ' + cx + ' ' + cy + ' ' + x2 + ' ' + y2; }
+
+        const COLORING_SCENES = [];
+        // 1) Котёнок: тело, голова, ушки, глаза, носик-сердце, усы, хвостик, клубок
+        COLORING_SCENES.push(coloringSvg([
+            cQuad(238, 262, 308, 252, 292, 176), // хвостик (толстая линия — контурная дуга)
+            cEllipse(160, 252, 78, 62),          // сидячее тельце
+            cCircle(262, 272, 30),               // клубок ниток
+            cQuad(240, 258, 262, 272, 284, 256),
+            cQuad(242, 282, 262, 268, 282, 284),
+            cEllipse(122, 308, 24, 13),         // лапки
+            cEllipse(198, 308, 24, 13),
+            'M 105 98 L 116 34 L 162 78 Z',     // ушки
+            'M 215 98 L 204 34 L 158 78 Z',
+            'M 120 84 L 127 52 L 146 74 Z',    // внутренние ушки
+            'M 200 84 L 193 52 L 174 74 Z',
+            cCircle(160, 138, 64),              // голова
+            cCircle(128, 132, 17),              // глаза
+            cCircle(192, 132, 17),
+            cCircle(128, 134, 7),               // зрачки (зальются как зоны)
+            cCircle(192, 134, 7),
+            cCircle(124, 126, 3),              // блики
+            cCircle(188, 126, 3),
+            'M 160 156 C 151 145 138 149 138 160 C 138 170 150 178 160 184 C 170 178 182 170 182 160 C 182 149 169 145 160 156 Z', // носик-сердце
+            cQuad(138, 188, 160, 204, 182, 188), // улыбка
+            cLine(112, 160, 62, 148), cLine(112, 174, 60, 174), cLine(114, 188, 64, 202), // усы слева
+            cLine(208, 160, 258, 148), cLine(208, 174, 260, 174), cLine(206, 188, 256, 202)  // усы справа
+        ]));
+        // 2) Три котёнка: матрос слева, девочка с бантиком в центре, маленький справа
+        function miniKitten(cx, cy, r, earTop) {
+            return [
+                'M ' + (cx - r + 4) + ' ' + (cy - r * 0.55) + ' L ' + (cx - r * 0.35) + ' ' + earTop + ' L ' + cx + ' ' + (cy - r * 0.55) + ' Z',
+                'M ' + (cx + r - 4) + ' ' + (cy - r * 0.55) + ' L ' + (cx + r * 0.35) + ' ' + earTop + ' L ' + cx + ' ' + (cy - r * 0.55) + ' Z',
+                cCircle(cx, cy, r),
+                cCircle(cx - r * 0.38, cy - r * 0.1, r * 0.24),
+                cCircle(cx + r * 0.38, cy - r * 0.1, r * 0.24),
+                'M ' + cx + ' ' + (cy + r * 0.28) + ' C ' + (cx - r * 0.12) + ' ' + (cy + r * 0.12) + ', ' + (cx - r * 0.3) + ' ' + (cy + r * 0.16) + ', ' + (cx - r * 0.3) + ' ' + (cy + r * 0.34) + ' C ' + (cx - r * 0.3) + ' ' + (cy + r * 0.46) + ', ' + (cx - r * 0.1) + ' ' + (cy + r * 0.5) + ', ' + cx + ' ' + (cy + r * 0.56) + ' C ' + (cx + r * 0.1) + ' ' + (cy + r * 0.5) + ', ' + (cx + r * 0.3) + ' ' + (cy + r * 0.46) + ', ' + (cx + r * 0.3) + ' ' + (cy + r * 0.34) + ' C ' + (cx + r * 0.3) + ' ' + (cy + r * 0.16) + ', ' + (cx + r * 0.12) + ' ' + (cy + r * 0.12) + ', ' + cx + ' ' + (cy + r * 0.28) + ' Z',
+                cEllipse(cx - r * 0.45, cy + r * 1.15, r * 0.42, r * 0.34),
+                cEllipse(cx + r * 0.45, cy + r * 1.15, r * 0.42, r * 0.34)
+            ];
+        }
+        var threeKittenPaths = [];
+        threeKittenPaths.push(cEllipse(60, 235, 42, 34), cEllipse(160, 245, 48, 38), cEllipse(262, 240, 36, 30));
+        threeKittenPaths = threeKittenPaths.concat(miniKitten(60, 140, 42, 62));
+        threeKittenPaths = threeKittenPaths.concat(miniKitten(160, 148, 46, 66));
+        threeKittenPaths = threeKittenPaths.concat(miniKitten(262, 142, 34, 84));
+        // матросская шапочка слева
+        threeKittenPaths.push('M 22 108 L 40 66 L 80 66 L 98 108 Z', 'M 26 96 L 94 96 L 94 108 L 26 108 Z');
+        // бантик девочке в центре
+        threeKittenPaths.push('M 160 88 L 122 68 L 122 108 Z', 'M 160 88 L 198 68 L 198 108 Z', cCircle(160, 88, 11));
+        // хвостики
+        threeKittenPaths.push(cQuad(30, 265, 10, 245, 22, 222), cQuad(190, 272, 215, 262, 210, 236), cQuad(285, 262, 305, 248, 296, 226));
+        COLORING_SCENES.push(coloringSvg(threeKittenPaths));
+        // 3) Овечка: облачко-туловище из 10 дуг, мордочка, ушки, ножки, цветок
+        COLORING_SCENES.push(coloringSvg([
+            'M 88 262 L 88 296 Q 88 308 100 308 L 112 308 Q 124 308 124 296 L 124 262 Z',
+            'M 198 262 L 198 296 Q 198 308 210 308 L 222 308 Q 234 308 234 296 L 234 262 Z',
+            'M 76 132 C 66 100 96 84 112 102 C 112 76 148 66 160 86 C 172 64 208 72 210 98 C 232 82 258 104 244 128 C 268 138 262 172 238 174 C 244 198 214 212 200 192 C 188 214 152 212 142 192 C 122 212 90 200 92 176 C 68 176 60 148 76 132 Z', // 10 дуг облачка
+            cEllipse(96, 178, 16, 30), cEllipse(224, 178, 16, 30), // висячие ушки
+            cEllipse(160, 214, 44, 40),                          // мордочка
+            cCircle(142, 208, 8), cCircle(178, 208, 8),
+            cCircle(139, 205, 3), cCircle(175, 205, 3),
+            cQuad(146, 230, 160, 242, 174, 230),                // улыбка
+            'M 132 176 C 128 158 144 150 154 162 C 160 146 178 150 180 166 C 192 156 202 168 192 180 Z', // чёлка-облачко
+            cQuad(268, 300, 268, 268, 268, 246),                  // стебелёк цветка
+            cCircle(268, 226, 10), cCircle(252, 238, 10), cCircle(284, 238, 10), cCircle(256, 254, 10), cCircle(280, 254, 10),
+            cCircle(268, 240, 9)                                 // сердцевина
+        ]));
+        // 4) Динозаврик: диплодок, шея, животик, гребни, солнце
+        COLORING_SCENES.push(coloringSvg([
+            'M 108 232 C 72 224 40 236 22 258 C 44 270 80 270 104 258 Z', // хвост
+            cEllipse(168, 228, 72, 56),                               // тело
+            'M 112 250 C 112 204 146 188 168 188 C 190 188 224 204 224 250 C 224 266 190 274 168 274 C 146 274 112 266 112 250 Z', // животик
+            'M 208 204 C 232 158 238 108 212 72 C 196 50 164 50 158 78 C 154 100 178 124 184 160 C 190 190 196 204 208 204 Z', // длинная шея
+            cEllipse(166, 64, 34, 26),                               // мордочка
+            cCircle(176, 58, 7), cCircle(174, 55, 3),
+            cQuad(158, 72, 168, 80, 180, 72),                       // улыбка
+            'M 186 56 L 192 56 L 192 62 L 186 62 Z',                // ноздря
+            'M 100 278 L 100 306 Q 100 316 112 316 L 124 316 Q 136 316 136 306 L 136 278 Z', // лапки
+            'M 200 278 L 200 306 Q 200 316 212 316 L 224 316 Q 236 316 236 306 L 236 278 Z',
+            'M 140 196 L 152 172 L 164 196 Z',                      // гребни ×5
+            'M 168 186 L 180 162 L 192 186 Z',
+            'M 196 176 L 208 152 L 220 176 Z',
+            'M 212 148 L 224 126 L 236 148 Z',
+            'M 222 118 L 234 98 L 244 118 Z',
+            cCircle(278, 52, 24),                                   // солнышко
+            cLine(278, 14, 278, 22), cLine(278, 82, 278, 90), cLine(240, 52, 248, 52), cLine(308, 52, 316, 52),
+            cLine(252, 26, 258, 32), cLine(304, 26, 298, 32), cLine(252, 78, 258, 72), cLine(304, 78, 298, 72)
+        ]));
+        // 5) Паровозик: кабина, котёл, труба+дым, колёса, рельсы
+        COLORING_SCENES.push(coloringSvg([
+            cCircle(62, 52, 16), cCircle(96, 36, 20), cCircle(132, 52, 16), // 3 облачка дыма
+            'M 66 104 L 66 140 L 94 140 L 94 104 Z',              // труба
+            'M 58 102 L 102 102 L 102 92 L 58 92 Z',              // оголовок трубы
+            'M 36 150 L 196 150 L 196 214 L 36 214 Z',           // котёл
+            cEllipse(36, 182, 12, 32),                            // передняя торцевая часть котла
+            'M 196 116 L 272 116 L 272 214 L 196 214 Z',          // кабина
+            'M 188 116 L 272 116 L 280 96 L 196 96 Z',           // крыша кабины
+            'M 208 126 L 258 126 L 258 172 L 208 172 Z',         // окно кабины
+            'M 28 196 L 48 196 L 48 232 L 28 232 Z',             // бампер
+            cCircle(84, 248, 32), cCircle(152, 248, 32), cCircle(224, 248, 32), // колёса
+            cCircle(84, 248, 11), cCircle(152, 248, 11), cCircle(224, 248, 11), // ступицы
+            cLine(24, 296, 304, 296), cLine(24, 310, 304, 310),   // рельсы
+            'M 44 288 L 44 318 L 62 318 L 62 288 Z',             // шпалы
+            'M 104 288 L 104 318 L 122 318 L 122 288 Z',
+            'M 164 288 L 164 318 L 182 318 L 182 288 Z',
+            'M 224 288 L 224 318 L 242 318 L 242 288 Z',
+            'M 274 288 L 274 318 L 292 318 L 292 288 Z'
+        ]));
+        // 6) Бабочка: фигурные крылья, 6 узоров, тельце, голова, усики
+        COLORING_SCENES.push(coloringSvg([
+            'M 160 120 C 120 60 52 52 40 96 C 30 134 70 158 120 150 C 142 146 158 134 160 120 Z',   // верхнее левое крыло
+            'M 160 120 C 200 60 268 52 280 96 C 290 134 250 158 200 150 C 178 146 162 134 160 120 Z', // верхнее правое
+            'M 160 170 C 128 156 92 168 92 196 C 92 224 132 232 158 196 Z',                       // нижнее левое
+            'M 160 170 C 192 156 228 168 228 196 C 228 224 188 232 162 196 Z',                    // нижнее правое
+            cCircle(96, 108, 15), cCircle(132, 128, 12), cCircle(72, 138, 11),  // узоры (6 шт)
+            cCircle(224, 108, 15), cCircle(188, 128, 12), cCircle(248, 138, 11),
+            cEllipse(160, 178, 16, 52),                                       // тельце
+            'M 148 158 L 172 158 L 172 176 L 148 176 Z',                      // полоски тельца
+            'M 148 184 L 172 184 L 172 202 L 148 202 Z',
+            cCircle(160, 108, 22),                                            // голова
+            cCircle(152, 104, 5), cCircle(168, 104, 5),
+            cQuad(152, 116, 160, 122, 168, 116),                             // улыбка
+            cQuad(154, 88, 138, 62, 128, 52), cQuad(166, 88, 182, 62, 192, 52), // усики
+            cCircle(128, 50, 6), cCircle(192, 50, 6)                         // шарики усиков
+        ]));
+
+        function coloringCanvas() { return document.getElementById('coloring-canvas'); }
+        // willReadFrequently: Flood Fill читает ImageData на каждый тап
+        function coloringCtx() {
+            var cv = coloringCanvas();
+            return cv ? cv.getContext('2d', { willReadFrequently: true }) : null;
+        }
+        window.__coloringCustomSnapshot = null; // binarized ImageData для «Своего фото»
+        window.__coloringLoad = function (index) {
+            var cv = coloringCanvas(); if (!cv) return;
+            var ctx = coloringCtx(); if (!ctx) return;
+            ctx.clearRect(0, 0, COLORING_W, COLORING_H);
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, COLORING_W, COLORING_H);
+            if (index === 6 && window.__coloringCustomSnapshot) {
+                ctx.putImageData(window.__coloringCustomSnapshot, 0, 0);
+                return;
+            }
+            if (!COLORING_SCENES[index]) return;
+            var url = URL.createObjectURL(new Blob([COLORING_SCENES[index]], { type: 'image/svg+xml' }));
+            var img = new Image();
+            img.onload = function () {
+                ctx.clearRect(0, 0, COLORING_W, COLORING_H);
+                ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, COLORING_W, COLORING_H);
+                ctx.drawImage(img, 0, 0, COLORING_W, COLORING_H);
+                URL.revokeObjectURL(url);
+            };
+            img.src = url;
+        };
+        // Flood Fill по ImageData: допуск 45, тёмные линии (r,g,b < 90) — барьер.
+        // Возвращает число залитых пикселей (Rust считает заливку при > 0).
+        window.__coloringFill = function (x, y, hexColor) {
+            var cv = coloringCanvas(); if (!cv || !hexColor) return 0;
+            x = Math.round(x); y = Math.round(y);
+            if (x < 0 || y < 0 || x >= COLORING_W || y >= COLORING_H) return 0;
+            var ctx = coloringCtx(); if (!ctx) return;
+            var img = ctx.getImageData(0, 0, COLORING_W, COLORING_H);
+            var data = img.data;
+            var start = (y * COLORING_W + x) * 4;
+            var tr = data[start], tg = data[start + 1], tb = data[start + 2];
+            if (tr < 90 && tg < 90 && tb < 90) return 0; // ткнули в контур
+            var fill = hexToRgb(hexColor); if (!fill) return 0;
+            var fr = fill.r, fg = fill.g, fb = fill.b;
+            if (Math.abs(tr - fr) <= 45 && Math.abs(tg - fg) <= 45 && Math.abs(tb - fb) <= 45) return 0;
+            var visited = new Uint8Array(COLORING_W * COLORING_H);
+            var stack = [y * COLORING_W + x];
+            var filled = 0;
+            while (stack.length) {
+                var idx = stack.pop();
+                if (visited[idx]) continue;
+                visited[idx] = 1;
+                var p = idx * 4;
+                var dr = data[p] - tr, dg = data[p + 1] - tg, db = data[p + 2] - tb;
+                if (dr * dr + dg * dg + db * db > 45 * 45) continue;
+                data[p] = fr; data[p + 1] = fg; data[p + 2] = fb; data[p + 3] = 255;
+                filled++;
+                var cx = idx % COLORING_W, cy = (idx / COLORING_W) | 0;
+                if (cx > 0) stack.push(idx - 1);
+                if (cx < COLORING_W - 1) stack.push(idx + 1);
+                if (cy > 0) stack.push(idx - COLORING_W);
+                if (cy < COLORING_H - 1) stack.push(idx + COLORING_W);
+            }
+            if (filled > 0) ctx.putImageData(img, 0, 0);
+            return filled;
+        };
+        function hexToRgb(hex) {
+            var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+            if (!m) return null;
+            var v = parseInt(m[1], 16);
+            return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+        }
+        // «Своё фото»: любой снимок с телефона → высококонтрастный чёрно-белый
+        // контур на coloring-canvas (снимок сохраняется для «Очистить»).
+        window.__coloringPickCustom = function () {
+            var input = document.getElementById('coloring-file-input');
+            if (input) input.click();
+        };
+        (function () {
+            var input = document.getElementById('coloring-file-input');
+            if (!input) return;
+            input.addEventListener('change', function () {
+                var file = input.files && input.files[0];
+                if (!file) return;
+                var reader = new FileReader();
+                reader.onload = function () {
+                    var img = new Image();
+                    img.onload = function () {
+                        var cv = coloringCanvas(); if (!cv) return;
+                        var ctx = coloringCtx(); if (!ctx) return;
+                        var scale = Math.max(COLORING_W / img.width, COLORING_H / img.height);
+                        var w = img.width * scale, h = img.height * scale;
+                        ctx.clearRect(0, 0, COLORING_W, COLORING_H);
+                        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, COLORING_W, COLORING_H);
+                        ctx.drawImage(img, (COLORING_W - w) / 2, (COLORING_H - h) / 2, w, h);
+                        // Бинаризация: яркость < 140 → контур #1e293b, иначе белый
+                        var imgData = ctx.getImageData(0, 0, COLORING_W, COLORING_H);
+                        var d = imgData.data;
+                        for (var i = 0; i < d.length; i += 4) {
+                            var lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                            if (lum < 140) { d[i] = 30; d[i + 1] = 41; d[i + 2] = 59; }
+                            else { d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; }
+                            d[i + 3] = 255;
+                        }
+                        ctx.putImageData(imgData, 0, 0);
+                        window.__coloringCustomSnapshot = ctx.getImageData(0, 0, COLORING_W, COLORING_H);
+                        window.__coloringCustomReady = true;
+                    };
+                    img.src = reader.result;
+                };
+                reader.readAsDataURL(file);
+                input.value = '';
+            });
+        })();
 
         async function main() {
             await init();

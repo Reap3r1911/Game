@@ -44,6 +44,17 @@ export function debug_state() {
         wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
     }
 }
+
+/**
+ * Переключение раздела из JS (верхняя навигация в index.html):
+ * 0 = Время (часы), 1 = Цвета, 2 = Органы. Возвращает true при успехе.
+ * @param {number} idx
+ * @returns {boolean}
+ */
+export function goto_section(idx) {
+    const ret = wasm.goto_section(idx);
+    return ret !== 0;
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

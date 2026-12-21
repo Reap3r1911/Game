@@ -42,6 +42,38 @@
             margin: 0.4vh 0;
             flex: 0 0 auto;
         }
+        /* Верхняя навигация между разделами (компактная, без прокрутки) */
+        #nav {
+            flex: 0 0 auto;
+            display: flex;
+            gap: 8px;
+            margin: 0.4vh 0;
+            width: 100%;
+            max-width: 420px;
+            justify-content: center;
+        }
+        #nav button {
+            flex: 1 1 0;
+            min-width: 0;
+            padding: 8px 4px;
+            font-family: Arial, sans-serif;
+            font-size: clamp(12px, 2.4vh, 15px);
+            font-weight: bold;
+            color: #37474f;
+            background: #eceff1;
+            border: 2px solid #90a4ae;
+            border-radius: 10px;
+            cursor: pointer;
+            touch-action: manipulation;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #nav button.active {
+            color: #ffffff;
+            background: #1565c0;
+            border-color: #0d47a1;
+        }
         /* Контейнер игры: занимает всё свободное место по высоте */
         #game-wrap {
             flex: 1 1 auto;
@@ -63,12 +95,17 @@
 </head>
 <body>
     <h1>Учимся играя</h1>
+    <nav id="nav">
+        <button data-section="0" class="active">🕒 Время</button>
+        <button data-section="1">🎨 Цвета</button>
+        <button data-section="2">🫀 Органы</button>
+    </nav>
     <div id="game-wrap">
         <canvas id="clock-canvas"></canvas>
     </div>
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js';
+        import init, { ClockGame, debug_state, goto_section } from './my_clock_game.js';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -103,6 +140,18 @@
             new ClockGame('clock-canvas');
             window.debugState = () => debug_state();
             fitCanvas();
+
+            // Верхняя навигация: переключение разделов без прокрутки
+            const navButtons = document.querySelectorAll('#nav button');
+            navButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const idx = parseInt(btn.dataset.section, 10);
+                    if (goto_section(idx)) {
+                        navButtons.forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                    }
+                });
+            });
         }
 
         main().catch(console.error);

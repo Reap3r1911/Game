@@ -1,0 +1,575 @@
+//! Раздел «Цвета»: базовые цвета, оттенки и смешивание красок.
+//! Спокойный тренажёр для детей с РАС: без резких звуков и вспышек,
+//! после 2 ошибок подряд — мягкая подсветка правильного варианта.
+
+use wasm_bindgen::prelude::*;
+use web_sys::CanvasRenderingContext2d;
+
+use crate::common::*;
+
+/// Подуровень тренажёра
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SubLevel {
+    Basic,     // базовые цвета: карточка-якорь (предмет + название)
+    Shades,    // оттенки и предметы: выбрать предмет заданного цвета
+    Mixing,    // смешивание красок: два полупрозрачных круга -> итоговый цвет
+}
+
+impl SubLevel {
+    fn label(&self) -> &'static str {
+        match self {
+            SubLevel::Basic => "1. Цвета",
+            SubLevel::Shades => "2. Оттенки",
+            SubLevel::Mixing => "3. Смешивание",
+        }
+    }
+}
+
+/// Базовый цвет с якорем-предметом
+struct ColorDef {
+    hex: &'static str,
+    name: &'static str,
+    emoji: &'static str, // предмет-якорь
+}
+
+const BASIC_COLORS: [ColorDef; 6] = [
+    ColorDef { hex: "#e53935", name: "Красный", emoji: "🍎" },
+    ColorDef { hex: "#1e88e5", name: "Синий", emoji: "🌊" },
+    ColorDef { hex: "#fdd835", name: "Жёлтый", emoji: "☀️" },
+    ColorDef { hex: "#43a047", name: "Зелёный", emoji: "🌿" },
+    ColorDef { hex: "#fb8c00", name: "Оранжевый", emoji: "🍊" },
+    ColorDef { hex: "#8e24aa", name: "Фиолетовый", emoji: "🍇" },
+];
+
+/// Пара для смешивания: (цвет A, цвет B, итог)
+struct MixDef {
+    a: &'static str,
+    b: &'static str,
+    result: &'static str,
+}
+
+const MIXES: [MixDef; 4] = [
+    MixDef { a: "#1e88e5", b: "#fdd835", result: "#43a047" },
+    MixDef { a: "#e53935", b: "#fdd835", result: "#fb8c00" },
+    MixDef { a: "#e53935", b: "#1e88e5", result: "#8e24aa" },
+    MixDef { a: "#43a047", b: "#fdd835", result: "#c0ca33" },
+];
+
+/// Вариант ответа (карточка)
+#[derive(Clone)]
+struct OptionCard {
+    hex: &'static str,
+    label: &'static str, // название цвета или пустая строка
+}
+
+/// Состояние раздела
+struct State {
+    level: SubLevel,
+    /// Индекс правильного варианта в options
+    correct_idx: usize,
+    options: Vec<OptionCard>,
+    /// Для смешивания: два исходных цвета и итог
+    mix_a: &'static str,
+    mix_b: &'static str,
+    message: Option<String>,
+    msg_until: Option<f64>,
+    wrong_streak: u32,
+    hint_active: bool,
+    score: u32,
+}
+
+/// Приложение раздела «Цвета»
+pub struct ColorsApp {
+    ctx: CanvasRenderingContext2d,
+    state: State,
+    rng: Rng,
+    btn_press: [f64; 3],
+    last_frame_ms: f64,
+    /// Запрос +1 к общему счёту звёзд
+    pub score_bump_requested: bool,
+    /// Запрос возврата в меню
+    pub menu_requested: bool,
+    /// Запрос перехода в другой раздел (0=Время, 1=Цвета, 2=Органы)
+    pub goto_section: Option<usize>,
+}
+
+impl ColorsApp {
+    pub fn new(ctx: CanvasRenderingContext2d) -> Result<Self, JsValue> {
+        let mut app = Self {
+            ctx,
+            state: State {
+                level: SubLevel::Basic,
+                correct_idx: 0,
+                options: Vec::new(),
+                mix_a: "",
+                mix_b: "",
+                message: None,
+                msg_until: None,
+                wrong_streak: 0,
+                hint_active: false,
+                score: 0,
+            },
+            rng: Rng((js_sys::Date::now() as u32).max(1)),
+            btn_press: [0.0; 3],
+            last_frame_ms: js_sys::Date::now(),
+            score_bump_requested: false,
+            menu_requested: false,
+            goto_section: None,
+        };
+        app.new_round();
+        Ok(app)
+    }
+
+    /// Новый пример под текущий подуровень
+    fn new_round(&mut self) {
+        self.state.message = None;
+        self.state.msg_until = None;
+        self.state.hint_active = false;
+        self.state.options.clear();
+        match self.state.level {
+            SubLevel::Basic => {
+                // Показываем крупный цвет + предмет-якорь; ребёнок выбирает
+                // карточку с правильным названием цвета из трёх
+                let correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                let mut idxs = vec![correct];
+                while idxs.len() < 3 {
+                    let c = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                    if !idxs.contains(&c) {
+                        idxs.push(c);
+                    }
+                }
+                // Перемешиваем
+                for i in (1..3).rev() {
+                    let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
+                    idxs.swap(i, j);
+                }
+                self.state.correct_idx = idxs.iter().position(|&c| c == correct).unwrap_or(0);
+                for &c in idxs.iter() {
+                    self.state.options.push(OptionCard {
+                        hex: BASIC_COLORS[c].hex,
+                        label: BASIC_COLORS[c].name,
+                    });
+                }
+            }
+            SubLevel::Shades => {
+                // Выбираем предмет заданного цвета среди трёх карточек-предметов.
+                // Каждый предмет привязан к своему цвету (якорь из Basic).
+                let correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                let mut idxs = vec![correct];
+                while idxs.len() < 3 {
+                    let c = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                    if !idxs.contains(&c) {
+                        idxs.push(c);
+                    }
+                }
+                for i in (1..3).rev() {
+                    let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
+                    idxs.swap(i, j);
+                }
+                self.state.correct_idx = idxs.iter().position(|&c| c == correct).unwrap_or(0);
+                for &c in idxs.iter() {
+                    self.state.options.push(OptionCard {
+                        hex: BASIC_COLORS[c].hex,
+                        label: BASIC_COLORS[c].emoji,
+                    });
+                }
+            }
+            SubLevel::Mixing => {
+                // Два полупрозрачных круга красок; ребёнок выбирает итоговый цвет
+                let m = self.rng.next_u32() as usize % MIXES.len();
+                self.state.mix_a = MIXES[m].a;
+                self.state.mix_b = MIXES[m].b;
+                let correct = MIXES[m].result;
+                // Три варианта итога: правильный + два других из палитры
+                let mut results = vec![correct];
+                while results.len() < 3 {
+                    let c = BASIC_COLORS[(self.rng.next_u32() as usize) % BASIC_COLORS.len()].hex;
+                    if !results.contains(&c) {
+                        results.push(c);
+                    }
+                }
+                for i in (1..3).rev() {
+                    let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
+                    results.swap(i, j);
+                }
+                self.state.correct_idx = results.iter().position(|&c| c == correct).unwrap_or(0);
+                for r in results {
+                    let label = BASIC_COLORS
+                        .iter()
+                        .find(|c| c.hex == r)
+                        .map(|c| c.name)
+                        .unwrap_or("Другой");
+                    self.state.options.push(OptionCard { hex: r, label });
+                }
+            }
+        }
+    }
+
+    fn set_message(&mut self, msg: &str) {
+        self.state.message = Some(msg.to_string());
+        let keep = msg.contains("Отлично") || msg.contains("Правильно");
+        self.state.msg_until = if keep {
+            None
+        } else {
+            Some(js_sys::Date::now() + 1500.0)
+        };
+    }
+
+    /// Проверка нажатой карточки
+    fn check_option(&mut self, idx: usize) {
+        if idx == self.state.correct_idx {
+            self.state.score += 1;
+            self.state.wrong_streak = 0;
+            self.state.hint_active = false;
+            self.score_bump_requested = true;
+            self.set_message("Отлично! ⭐");
+        } else {
+            // Безошибочное обучение: после 2 ошибок — мягкая подсветка
+            self.state.wrong_streak += 1;
+            if self.state.wrong_streak >= 2 {
+                self.state.hint_active = true;
+                self.set_message("Смотри на зелёную карточку!");
+            } else {
+                self.set_message("Попробуй ещё раз!");
+            }
+        }
+    }
+
+    // ---------- Отрисовка ----------
+
+    pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
+        let ctx = self.ctx.clone();
+        // Фон — общий спокойный стиль
+        ctx.set_fill_style_str("#dbeefe");
+        ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
+        ctx.set_fill_style_str("#a5d6a7");
+        ctx.fill_rect(0.0, 620.0, CANVAS_W, CANVAS_H - 620.0);
+
+        crate::menu::draw_clouds(shared);
+
+        self.draw_header();
+        self.draw_level_switcher();
+        self.draw_task();
+        self.draw_options();
+        self.draw_stars_row();
+        self.draw_message();
+
+        // Кнопка «Меню» поверх всего
+        self.draw_menu_button();
+        crate::menu::draw_score_badge(shared);
+    }
+
+    fn draw_menu_button(&mut self) {
+        let ctx = self.ctx.clone();
+        let (bx, by, bw, bh) = menu_button_rect();
+        ctx.begin_path();
+        round_rect(&ctx, bx, by, bw, bh, 10.0);
+        ctx.set_fill_style_str("#eceff1");
+        ctx.fill();
+        ctx.set_stroke_style_str("#90a4ae");
+        ctx.set_line_width(2.0);
+        ctx.stroke();
+        ctx.set_fill_style_str("#37474f");
+        ctx.set_font("bold 13px Arial");
+        let label = "🏠 Меню";
+        let tw = text_width(&ctx, label);
+        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+    }
+
+    /// Заголовок раздела
+    fn draw_header(&mut self) {
+        let ctx = self.ctx.clone();
+        ctx.set_fill_style_str("#37474f");
+        ctx.set_font("bold 26px Arial");
+        let title = "🎨 Цвета";
+        let tw = text_width(&ctx, title);
+        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 118.0);
+    }
+
+    /// Переключатель подуровней (три кнопки в ряд)
+    fn draw_level_switcher(&mut self) {
+        let ctx = self.ctx.clone();
+        let levels = [SubLevel::Basic, SubLevel::Shades, SubLevel::Mixing];
+        let bw = 118.0;
+        let gap = 12.0;
+        let total = bw * 3.0 + gap * 2.0;
+        let start_x = (CANVAS_W - total) / 2.0;
+        for (i, lv) in levels.iter().enumerate() {
+            let bx = start_x + i as f64 * (bw + gap);
+            let by = 135.0;
+            let bh = 40.0;
+            let active = self.state.level == *lv;
+            ctx.begin_path();
+            round_rect(&ctx, bx, by, bw, bh, 10.0);
+            ctx.set_fill_style_str(if active { "#1565c0" } else { "#eceff1" });
+            ctx.fill();
+            ctx.set_stroke_style_str("#90a4ae");
+            ctx.set_line_width(2.0);
+            ctx.stroke();
+            ctx.set_fill_style_str(if active { "#ffffff" } else { "#37474f" });
+            ctx.set_font("bold 13px Arial");
+            let tw = text_width(&ctx, lv.label());
+            let _ = ctx.fill_text(lv.label(), bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        }
+    }
+
+    /// Задание: крупный цвет/предмет или два круга красок
+    fn draw_task(&mut self) {
+        let ctx = self.ctx.clone();
+        match self.state.level {
+            SubLevel::Basic => {
+                // Крупная карточка с цветом и предметом-якорем
+                let correct = self.state.options[self.state.correct_idx].clone();
+                let (cx, cy, cw, ch) = (110.0, 200.0, 200.0, 200.0);
+                ctx.begin_path();
+                round_rect(&ctx, cx, cy, cw, ch, 20.0);
+                ctx.set_fill_style_str(correct.hex);
+                ctx.fill();
+                ctx.set_stroke_style_str("#90a4ae");
+                ctx.set_line_width(3.0);
+                ctx.stroke();
+                // Предмет-якорь (эмодзи) по центру карточки
+                let label = BASIC_COLORS
+                    .iter()
+                    .find(|c| c.hex == correct.hex)
+                    .map(|c| c.emoji)
+                    .unwrap_or("");
+                ctx.set_font("64px Arial");
+                let tw = text_width(&ctx, label);
+                let _ = ctx.fill_text(label, cx + (cw - tw) / 2.0, cy + ch / 2.0 + 22.0);
+
+                // Вопрос
+                ctx.set_fill_style_str("#37474f");
+                ctx.set_font("bold 18px Arial");
+                let q = "Какого это цвета?";
+                let qw = text_width(&ctx, q);
+                let _ = ctx.fill_text(q, (CANVAS_W - qw) / 2.0, 440.0);
+            }
+            SubLevel::Shades => {
+                // Задание: выбери предмет заданного цвета — показываем цветную плашку
+                let correct = self.state.options[self.state.correct_idx].clone();
+                let (cx, cy, cw, ch) = (110.0, 200.0, 200.0, 200.0);
+                ctx.begin_path();
+                round_rect(&ctx, cx, cy, cw, ch, 20.0);
+                ctx.set_fill_style_str(correct.hex);
+                ctx.fill();
+                ctx.set_stroke_style_str("#90a4ae");
+                ctx.set_line_width(3.0);
+                ctx.stroke();
+
+                ctx.set_fill_style_str("#37474f");
+                ctx.set_font("bold 18px Arial");
+                let q = "Выбери предмет этого цвета";
+                let qw = text_width(&ctx, q);
+                let _ = ctx.fill_text(q, (CANVAS_W - qw) / 2.0, 440.0);
+            }
+            SubLevel::Mixing => {
+                // Два полупрозрачных круга + знак «+» и «= ?»
+                let cy = 300.0;
+                let r = 62.0;
+                ctx.save();
+                ctx.set_global_alpha(0.75);
+                ctx.begin_path();
+                let _ = ctx.arc(140.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str(self.state.mix_a);
+                ctx.fill();
+                ctx.restore();
+
+                ctx.set_fill_style_str("#37474f");
+                ctx.set_font("bold 40px Arial");
+                let _ = ctx.fill_text("+", 200.0, cy + 14.0);
+
+                ctx.save();
+                ctx.set_global_alpha(0.75);
+                ctx.begin_path();
+                let _ = ctx.arc(280.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str(self.state.mix_b);
+                ctx.fill();
+                ctx.restore();
+
+                ctx.set_fill_style_str("#37474f");
+                ctx.set_font("bold 40px Arial");
+                let _ = ctx.fill_text("= ?", 350.0, cy + 14.0);
+
+                ctx.set_fill_style_str("#37474f");
+                ctx.set_font("bold 18px Arial");
+                let q = "Какой цвет получится?";
+                let qw = text_width(&ctx, q);
+                let _ = ctx.fill_text(q, (CANVAS_W - qw) / 2.0, 440.0);
+            }
+        }
+    }
+
+    /// Три карточки-варианта ответа
+    fn draw_options(&mut self) {
+        let ctx = self.ctx.clone();
+        let bw = 105.0;
+        let bh = 120.0;
+        let gap = 28.0;
+        let total = bw * 3.0 + gap * 2.0;
+        let start_x = (CANVAS_W - total) / 2.0;
+        let by = 470.0;
+        for i in 0..3 {
+            let bx = start_x + i as f64 * (bw + gap);
+            let press = self.btn_press[i];
+            let scale = 1.0 - press * 0.12;
+            let cx = bx + bw / 2.0;
+            let cy = by + bh / 2.0;
+            ctx.save();
+            let _ = ctx.translate(cx, cy);
+            let _ = ctx.scale(scale, scale);
+            // Карточка
+            ctx.begin_path();
+            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0);
+            ctx.set_fill_style_str("#ffffff");
+            ctx.fill();
+            // Рамка: при мягкой подсказке правильный вариант — зелёная рамка
+            let is_hint = self.state.hint_active && i == self.state.correct_idx;
+            if is_hint {
+                ctx.set_stroke_style_str("#66bb6a");
+                ctx.set_line_width(4.0);
+            } else {
+                ctx.set_stroke_style_str("#90a4ae");
+                ctx.set_line_width(2.0);
+            }
+            ctx.stroke();
+            // Цветной круг/квадрат внутри карточки
+            let opt = &self.state.options[i];
+            ctx.begin_path();
+            round_rect(&ctx, -bw / 2.0 + 12.0, -bh / 2.0 + 12.0, bw - 24.0, bh - 52.0, 10.0);
+            ctx.set_fill_style_str(opt.hex);
+            ctx.fill();
+            // Подпись (название цвета или эмодзи предмета)
+            if !opt.label.is_empty() {
+                ctx.set_fill_style_str("#37474f");
+                let font_size = if opt.label.chars().count() > 2 { 13 } else { 28 };
+                ctx.set_font(&format!("bold {}px Arial", font_size));
+                let tw = text_width(&ctx, opt.label);
+                let _ = ctx.fill_text(opt.label, -tw / 2.0, bh / 2.0 - 14.0);
+            }
+            ctx.restore();
+        }
+    }
+
+    /// Ряд звёзд счёта раздела
+    fn draw_stars_row(&mut self) {
+        let ctx = self.ctx.clone();
+        let shown = (self.state.score as usize).min(8);
+        if shown == 0 {
+            return;
+        }
+        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
+        for i in 0..shown {
+            draw_star(&ctx, start_x + i as f64 * 28.0, 640.0, 10.0);
+        }
+    }
+
+    fn draw_message(&mut self) {
+        if let Some(msg) = &self.state.message {
+            let ctx = self.ctx.clone();
+            ctx.set_fill_style_str(if msg.contains("Отлично") || msg.contains("Правильно") {
+                "#2e7d32"
+            } else {
+                "#e65100"
+            });
+            ctx.set_font("bold 24px Arial");
+            let mw = text_width(&ctx, msg);
+            let _ = ctx.fill_text(msg, (CANVAS_W - mw) / 2.0, 700.0);
+        }
+    }
+
+    // ---------- Логика ----------
+
+    pub fn on_mouse_down(&mut self, x: f64, y: f64) {
+        // Кнопка «Меню»
+        let (mbx, mby, mbw, mbh) = menu_button_rect();
+        if point_in_rect(x, y, mbx, mby, mbw, mbh) {
+            self.menu_requested = true;
+            return;
+        }
+
+        // Переключатель подуровней
+        let levels = [SubLevel::Basic, SubLevel::Shades, SubLevel::Mixing];
+        let bw = 118.0;
+        let gap = 12.0;
+        let total = bw * 3.0 + gap * 2.0;
+        let start_x = (CANVAS_W - total) / 2.0;
+        for (i, lv) in levels.iter().enumerate() {
+            let bx = start_x + i as f64 * (bw + gap);
+            if point_in_rect(x, y, bx, 135.0, bw, 40.0) {
+                if self.state.level != *lv {
+                    self.state.level = *lv;
+                    self.state.wrong_streak = 0;
+                    self.new_round();
+                }
+                return;
+            }
+        }
+
+        // Карточки-варианты
+        let obw = 105.0;
+        let obh = 120.0;
+        let ogap = 28.0;
+        let ototal = obw * 3.0 + ogap * 2.0;
+        let ostart_x = (CANVAS_W - ototal) / 2.0;
+        for i in 0..3 {
+            let bx = ostart_x + i as f64 * (obw + ogap);
+            if point_in_rect(x, y, bx, 470.0, obw, obh) {
+                self.btn_press[i] = 1.0;
+                self.check_option(i);
+                return;
+            }
+        }
+    }
+
+    pub fn on_mouse_move(&mut self, _x: f64, _y: f64) {}
+    pub fn on_mouse_up(&mut self) {}
+
+    /// Кадр: анимации + отрисовка
+    pub fn tick_with(&mut self, shared: &mut crate::SharedRef) {
+        let now_ms = js_sys::Date::now();
+        let dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
+        self.last_frame_ms = now_ms;
+
+        // Автоскрытие сообщения
+        if let Some(until) = self.state.msg_until {
+            if now_ms >= until {
+                self.state.message = None;
+                self.state.msg_until = None;
+            }
+        }
+
+        // Сжатие кнопок
+        for press in self.btn_press.iter_mut() {
+            if *press > 0.01 {
+                *press *= (-8.0 * dt).exp();
+            } else {
+                *press = 0.0;
+            }
+        }
+
+        // +1 к общему счёту
+        if self.score_bump_requested {
+            self.score_bump_requested = false;
+            shared.score.bump();
+        }
+
+        self.draw_with(shared);
+    }
+
+    /// Отладочная информация
+    pub fn debug_info(&self) -> String {
+        format!(
+            "level={:?}|score={}|correct={}|msg={}",
+            self.state.level,
+            self.state.score,
+            self.state.correct_idx,
+            self.state.message.as_deref().unwrap_or("-")
+        )
+    }
+}
+
+/// Прямоугольник кнопки «Меню» (общая геометрия с часами/поездиком)
+fn menu_button_rect() -> (f64, f64, f64, f64) {
+    (8.0, 12.0, 76.0, 42.0)
+}

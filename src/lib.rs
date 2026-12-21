@@ -9,14 +9,18 @@ mod utils;
 mod common;
 mod clock;
 mod train;
+mod colors;
+mod organs;
 
 use common::{Assets, Cloud, Rng, Spring, CANVAS_H, CANVAS_W};
 
-/// Экраны приложения: главное меню и две мини-игры
+/// Экраны приложения: главное меню и обучающие разделы
 pub enum Screen {
     Menu,
     Clock(clock::ClockApp),
     Train(train::TrainApp),
+    Colors(colors::ColorsApp),
+    Organs(organs::OrgansApp),
 }
 
 /// Общий счётчик звёзд (localStorage) — виден во всех экранах
@@ -161,6 +165,26 @@ impl App {
                         go_menu = true;
                     }
                 }
+                Screen::Colors(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
+                Screen::Organs(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
                 Screen::Menu => {}
             }
         }
@@ -193,6 +217,20 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                 }),
                 Screen::Train(app) => train_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                }),
+                Screen::Colors(app) => colors_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                }),
+                Screen::Organs(app) => organs_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -233,6 +271,20 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                 }),
                 Screen::Train(app) => train_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                }),
+                Screen::Colors(app) => colors_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                }),
+                Screen::Organs(app) => organs_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -285,6 +337,24 @@ impl App {
                         self.draw(); // паровозик перерисовывается сразу
                     }
                 }
+                Screen::Colors(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
+                Screen::Organs(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
             }
         }
         if let Some(s) = new_screen {
@@ -299,6 +369,8 @@ impl App {
             Screen::Menu => {}
             Screen::Clock(app) => app.on_mouse_move(x, y),
             Screen::Train(app) => app.on_mouse_move(x, y),
+            Screen::Colors(app) => app.on_mouse_move(x, y),
+            Screen::Organs(app) => app.on_mouse_move(x, y),
         }
     }
 
@@ -313,6 +385,8 @@ impl App {
                 }
             }
             Screen::Train(app) => app.on_mouse_up(),
+            Screen::Colors(app) => app.on_mouse_up(),
+            Screen::Organs(app) => app.on_mouse_up(),
         }
     }
 }
@@ -341,6 +415,22 @@ fn train_draw(train_app: &mut train::TrainApp, shared: &mut SharedRef) {
 
 fn train_tick(train_app: &mut train::TrainApp, shared: &mut SharedRef) {
     train_app.tick_with(shared);
+}
+
+fn colors_draw(colors_app: &mut colors::ColorsApp, shared: &mut SharedRef) {
+    colors_app.draw_with(shared);
+}
+
+fn colors_tick(colors_app: &mut colors::ColorsApp, shared: &mut SharedRef) {
+    colors_app.tick_with(shared);
+}
+
+fn organs_draw(organs_app: &mut organs::OrgansApp, shared: &mut SharedRef) {
+    organs_app.draw_with(shared);
+}
+
+fn organs_tick(organs_app: &mut organs::OrgansApp, shared: &mut SharedRef) {
+    organs_app.tick_with(shared);
 }
 
 // ---------- Модуль меню ----------
@@ -621,6 +711,14 @@ pub fn debug_state() -> String {
                     out.push_str("screen=Train|");
                     out.push_str(&t.debug_info());
                 }
+                Screen::Colors(c) => {
+                    out.push_str("screen=Colors|");
+                    out.push_str(&c.debug_info());
+                }
+                Screen::Organs(o) => {
+                    out.push_str("screen=Organs|");
+                    out.push_str(&o.debug_info());
+                }
             }
             out.push_str(&format!("|total={}", app.score.total));
             out.push_str(&format!("|ticks={}", app.tick_count));
@@ -654,6 +752,30 @@ impl ClockGame {
 
         Ok(ClockGame)
     }
+}
+
+/// Переключение раздела из JS (верхняя навигация в index.html):
+/// 0 = Время (часы), 1 = Цвета, 2 = Органы. Возвращает true при успехе.
+#[wasm_bindgen]
+pub fn goto_section(idx: u32) -> bool {
+    let mut ok = false;
+    with_app(|app| {
+        let ctx = app.ctx.clone();
+        let new_screen = match idx {
+            0 => clock::ClockApp::new(ctx, &mut Rng((js_sys::Date::now() as u32).max(1)))
+                .map(Screen::Clock)
+                .ok(),
+            1 => colors::ColorsApp::new(ctx).map(Screen::Colors).ok(),
+            2 => organs::OrgansApp::new(ctx).map(Screen::Organs).ok(),
+            _ => None,
+        };
+        if let Some(s) = new_screen {
+            app.screen = s;
+            app.draw();
+            ok = true;
+        }
+    });
+    ok
 }
 
 // ---------- Глобальное приложение ----------

@@ -12,6 +12,12 @@ export class ClockGame {
  */
 export function debug_state(): string;
 
+/**
+ * Переключение раздела из JS (верхняя навигация в index.html):
+ * 0 = Время (часы), 1 = Цвета, 2 = Органы. Возвращает true при успехе.
+ */
+export function goto_section(idx: number): boolean;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -19,6 +25,7 @@ export interface InitOutput {
     readonly __wbg_clockgame_free: (a: number, b: number) => void;
     readonly clockgame_new: (a: number, b: number) => [number, number, number];
     readonly debug_state: () => [number, number];
+    readonly goto_section: (a: number) => number;
     readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke___web_sys_92eb10e8010b06fe___features__gen_PointerEvent__PointerEvent______true_: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke_______true__1_: (a: number, b: number) => void;

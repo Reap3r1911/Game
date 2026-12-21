@@ -83,7 +83,7 @@
     <input id="puzzle-file-input" type="file" accept="image/*" style="display:none">
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000703';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000704';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -352,16 +352,33 @@
         // ---------- Мягкий металлофон: встроенный Web Audio API ----------
         // Спокойный тёплый звук для детей с РАС: мягкая синусоида + тихий
         // обертон на октаву выше, плавное нарастание (attack ~15мс) и долгое
-        // затухание (release ~450мс), умеренная громкость (gain ~0.25).
+        // затухание (release ~450мс), умеренная громкость (peak 0.18),
+        // все ноты через DynamicsCompressor-лимитер, максимум 3 ноты.
         // Никаких внешних mp3-файлов — всё синтезируется на лету.
         let audioCtx = null;
-        // Счётчик активных осцилляторов металлофона (для __appStopSound)
+        // Общий мастер-лимитер металлофона: все ноты идут через него в
+        // ctx.destination — полифония не может перегрузить звук (хрип).
+        let musicCompressor = null;
+        // Активные ноты металлофона: { freq, master, osc, overtone, faded }
+        // (порядок — FIFO: первый элемент — самая старая нота).
+        const activeNotes = [];
+        // Счётчик активных осцилляторов металлофона (диагностика)
         let activeOscillators = 0;
         function ensureAudio() {
             if (!audioCtx) {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (!AC) return null;
                 try { audioCtx = new AC(); } catch (e) { return null; }
+                // Мягкий мастер-лимитер: порог -18dB, ratio 8 — звук никогда
+                // не перегружается даже при быстром нажиме на пластины.
+                try {
+                    musicCompressor = audioCtx.createDynamicsCompressor();
+                    musicCompressor.threshold.value = -18;
+                    musicCompressor.ratio.value = 8;
+                    musicCompressor.attack.value = 0.003;
+                    musicCompressor.release.value = 0.15;
+                    musicCompressor.connect(audioCtx.destination);
+                } catch (e) { musicCompressor = null; }
             }
             // Мобильные браузеры «засыпают» AudioContext — будим из жеста
             if (audioCtx.state === 'suspended') {
@@ -370,16 +387,48 @@
             return audioCtx;
         }
 
+        // Мягкое затухание ноты за fadeSec и остановка осцилляторов.
+        // Удаляет ноту из activeNotes сразу (поток управления не «зависает»
+        // на ожидании onended) — повторный вызов безопасен (флаг faded).
+        function fadeOutNote(note, fadeSec) {
+            if (!note || note.faded || !audioCtx) return;
+            note.faded = true;
+            const idx = activeNotes.indexOf(note);
+            if (idx !== -1) activeNotes.splice(idx, 1);
+            try {
+                const now = audioCtx.currentTime;
+                note.master.gain.cancelScheduledValues(now);
+                note.master.gain.setValueAtTime(Math.max(0.0001, note.master.gain.value), now);
+                note.master.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+                const stopAt = now + fadeSec + 0.01;
+                try { note.osc.stop(stopAt); } catch (e) {}
+                try { note.overtone.stop(stopAt); } catch (e) {}
+            } catch (e) {}
+        }
+
         // Проиграть ноту: freq — частота в Гц, durationMs — длительность.
         // Rust вызывает window.__playNote(freq, durationMs) при нажатии
         // пластины металлофона; если звук выключен (app_settings.sound_enabled),
         // Rust не вызывает этот хелпер вовсе.
+        // Защита от перегрузки (РАС): anti-stacking по freq, максимум 3 ноты
+        // одновременно, все ноты через DynamicsCompressor-лимитер, peak 0.18.
         window.__playNote = function (freq, durationMs) {
             const ctx = ensureAudio();
             if (!ctx || !freq) return;
             try {
                 const dur = Math.max(120, (durationMs || 600) / 1000);
                 const now = ctx.currentTime;
+
+                // 1) Anti-stacking: та же частота ещё звучит — затушить
+                //    старый экземпляр за 25мс перед новым ударом.
+                for (const old of [...activeNotes]) {
+                    if (old.freq === freq) fadeOutNote(old, 0.025);
+                }
+                // 2) Лимит полифонии: уже 3 ноты — самую старую затушить
+                //    за 30мс и убрать из активных.
+                while (activeNotes.length >= 3) {
+                    fadeOutNote(activeNotes[0], 0.030);
+                }
 
                 // Основной тон: мягкая синусоида с плавной огибающей
                 const osc = ctx.createOscillator();
@@ -393,33 +442,33 @@
                 const oGain = ctx.createGain();
                 oGain.gain.value = 0.18;
 
-                // Общая огибающая: attack ~15мс, sustain, release ~450мс
+                // Общая огибающая: attack ~15мс, sustain, release ~450мс.
+                // Peak 0.18 (было 0.25) — мягко даже в полифонии.
                 const master = ctx.createGain();
                 master.gain.setValueAtTime(0.0001, now);
-                master.gain.exponentialRampToValueAtTime(0.25, now + 0.015);
-                master.gain.setValueAtTime(0.25, now + dur * 0.55);
+                master.gain.exponentialRampToValueAtTime(0.18, now + 0.015);
+                master.gain.setValueAtTime(0.18, now + dur * 0.55);
                 master.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.45);
 
                 osc.connect(master);
                 overtone.connect(oGain);
                 oGain.connect(master);
-                master.connect(ctx.destination);
+                // Все ноты — через общий лимитер, а не напрямую в destination
+                master.connect(musicCompressor || ctx.destination);
 
-                // Удержание master-gain для __appStopSound (глушение всех нот).
-                // Все активные master'ы в Set: раньше хранился только последний,
-                // и перекрывающиеся ноты продолжали звучать после выхода (аудит).
-                window.__musicMasters = window.__musicMasters || new Set();
-                window.__musicMasters.add(master);
-                const releaseMaster = () => { if (window.__musicMasters) window.__musicMasters.delete(master); };
+                const note = { freq, master, osc, overtone, faded: false };
+                activeNotes.push(note);
                 activeOscillators += 2;
                 osc.onended = function () { activeOscillators -= 1; };
-                overtone.onended = function () { activeOscillators -= 1; releaseMaster(); };
+                overtone.onended = function () { activeOscillators -= 1; };
 
                 osc.start(now);
                 overtone.start(now);
                 const stopAt = now + dur + 0.5;
                 osc.stop(stopAt);
                 overtone.stop(stopAt);
+                // Естественное окончание: убрать из активных (idempotent)
+                setTimeout(() => { const i = activeNotes.indexOf(note); if (i !== -1) activeNotes.splice(i, 1); }, (dur + 0.55) * 1000);
             } catch (e) {
                 // Звук — не критичен для игры: тихо игнорируем ошибки
             }
@@ -431,8 +480,9 @@
         window.__appStopSound = function () {
             if (!audioCtx) return;
             try {
-                // Глушим ВСЕ активные master-gain (перекрывающиеся ноты),
-                // а не только последний
+                // Глушим ВСЕ активные ноты (activeNotes), а не только последнюю
+                for (const note of [...activeNotes]) fadeOutNote(note, 0.025);
+                // Легаси-фолбэк: master'ы из старого Set, если остались
                 const now = audioCtx.currentTime;
                 if (window.__musicMasters) {
                     for (const master of window.__musicMasters) {
@@ -441,10 +491,6 @@
                         try { master.disconnect(); } catch (e) {}
                     }
                     window.__musicMasters.clear();
-                }
-                if (window.__musicMaster) {
-                    window.__musicMaster.gain.cancelScheduledValues(now);
-                    window.__musicMaster.gain.setValueAtTime(0.0001, now);
                 }
             } catch (e) {}
         };

@@ -291,3 +291,6 @@
 ## iOS Safari (22.12.2026) — правила, не ломать
 - TTS: `cancel()` + `speak()` в одном тике отменяет новую фразу в Safari — всегда `setTimeout(..., 50)`; доверенный жест только `touchend`/`click` (capture), в нём синхронный `speak()` без `cancel()`, если тишина; `u.voice` не назначать.
 - Меню: `touch-action: none` на `html,body,canvas` обязателен (иначе iOS тянет страницу); скролл 1:1 `prev_y - current_y`, порог `hypot > 10.0`, инерция через `menu_scroll_vel` в `App::tick`. Формула со `max_scroll` в `start_scroll` — баг, не возвращать.
+
+## Металлофон (22.12.2026) — не ломать
+- `__playNote`: anti-stacking по `freq` (затухание 25мс), лимит 3 ноты (старая затухает за 30мс), общий `DynamicsCompressor` (-18/8/0.003/0.15), peak 0.18. Не возвращать прямое `master.connect(ctx.destination)` и peak 0.25.

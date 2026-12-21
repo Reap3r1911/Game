@@ -25,34 +25,45 @@ impl SubLevel {
     }
 }
 
-/// Базовый цвет с якорем-предметом
+/// Базовый цвет с якорями-предметами (3 разных эмодзи на цвет)
 struct ColorDef {
     hex: &'static str,
     name: &'static str,
-    emoji: &'static str, // предмет-якорь
+    /// Предметы-якоря: в раунде выбирается один случайный (не мерцает
+    /// при перерисовке — хранится в State.task_emoji)
+    emojis: [&'static str; 3],
 }
 
-const BASIC_COLORS: [ColorDef; 6] = [
-    ColorDef { hex: "#e53935", name: "Красный", emoji: "🍎" },
-    ColorDef { hex: "#1e88e5", name: "Синий", emoji: "🌊" },
-    ColorDef { hex: "#fdd835", name: "Жёлтый", emoji: "☀️" },
-    ColorDef { hex: "#43a047", name: "Зелёный", emoji: "🌿" },
-    ColorDef { hex: "#fb8c00", name: "Оранжевый", emoji: "🍊" },
-    ColorDef { hex: "#8e24aa", name: "Фиолетовый", emoji: "🍇" },
+const BASIC_COLORS: [ColorDef; 10] = [
+    ColorDef { hex: "#e53935", name: "Красный", emojis: ["🍎", "🍓", "🐞"] },
+    ColorDef { hex: "#1e88e5", name: "Синий", emojis: ["🌊", "🐳", "🫐"] },
+    ColorDef { hex: "#fdd835", name: "Жёлтый", emojis: ["☀️", "🍌", "🍋"] },
+    ColorDef { hex: "#43a047", name: "Зелёный", emojis: ["🌿", "🐸", "🥒"] },
+    ColorDef { hex: "#fb8c00", name: "Оранжевый", emojis: ["🍊", "🥕", "🦊"] },
+    ColorDef { hex: "#8e24aa", name: "Фиолетовый", emojis: ["🍇", "🍆", "👾"] },
+    ColorDef { hex: "#29b6f6", name: "Голубой", emojis: ["💎", "🧊", "🐬"] },
+    ColorDef { hex: "#f06292", name: "Розовый", emojis: ["🌸", "🦩", "🐷"] },
+    ColorDef { hex: "#8d6e63", name: "Коричневый", emojis: ["🐻", "🍫", "🌰"] },
+    ColorDef { hex: "#78909c", name: "Серый", emojis: ["🐘", "🐨", "🪨"] },
 ];
 
-/// Пара для смешивания: (цвет A, цвет B, итог)
+/// Пара для смешивания: (цвет A, цвет B, итог, название итога)
 struct MixDef {
     a: &'static str,
     b: &'static str,
     result: &'static str,
+    /// Название итогового цвета — нигде не появляется слово «Другой»
+    result_name: &'static str,
 }
 
-const MIXES: [MixDef; 4] = [
-    MixDef { a: "#1e88e5", b: "#fdd835", result: "#43a047" },
-    MixDef { a: "#e53935", b: "#fdd835", result: "#fb8c00" },
-    MixDef { a: "#e53935", b: "#1e88e5", result: "#8e24aa" },
-    MixDef { a: "#43a047", b: "#fdd835", result: "#c0ca33" },
+const MIXES: [MixDef; 7] = [
+    MixDef { a: "#1e88e5", b: "#fdd835", result: "#43a047", result_name: "Зелёный" },
+    MixDef { a: "#e53935", b: "#fdd835", result: "#fb8c00", result_name: "Оранжевый" },
+    MixDef { a: "#e53935", b: "#1e88e5", result: "#8e24aa", result_name: "Фиолетовый" },
+    MixDef { a: "#43a047", b: "#fdd835", result: "#c0ca33", result_name: "Салатовый" },
+    MixDef { a: "#e53935", b: "#ffffff", result: "#f06292", result_name: "Розовый" },
+    MixDef { a: "#1e88e5", b: "#ffffff", result: "#29b6f6", result_name: "Голубой" },
+    MixDef { a: "#e53935", b: "#43a047", result: "#8d6e63", result_name: "Коричневый" },
 ];
 
 /// Вариант ответа (карточка)
@@ -79,6 +90,15 @@ struct State {
     /// Последний загаданный цвет — чтобы один и тот же цвет не выпадал
     /// подряд во всех 3 подуровнях
     last_hex: Option<&'static str>,
+    /// Колода (Shuffle Bag) индексов для выбора без повторов подряд:
+    /// пока колода пуста — заполняется числами 0..len и перемешивается
+    deck: Vec<usize>,
+    /// Последний извлечённый из колоды индекс — верхний элемент новой
+    /// колоды не должен с ним совпадать
+    last_item_idx: Option<usize>,
+    /// Выбранный эмодзи-якорь текущего раунда (хранится, чтобы не мерцал
+    /// при перерисовке кадров)
+    task_emoji: &'static str,
 }
 
 /// Приложение раздела «Цвета»
@@ -88,6 +108,10 @@ pub struct ColorsApp {
     rng: Rng,
     btn_press: [f64; 3],
     last_frame_ms: f64,
+    /// Пауза показа результата после верного ответа (1 секунда):
+    /// карточки заблокированы от повторного нажатия, правильный вариант
+    /// подсвечен зелёным; по истечении таймера — новый раунд
+    next_round_at: Option<f64>,
     /// Запрос +1 к общему счёту звёзд
     pub score_bump_requested: bool,
     /// Запрос возврата в меню
@@ -112,10 +136,14 @@ impl ColorsApp {
                 hint_active: false,
                 score: 0,
                 last_hex: None,
+                deck: Vec::new(),
+                last_item_idx: None,
+                task_emoji: "",
             },
             rng: Rng((js_sys::Date::now() as u32).max(1)),
             btn_press: [0.0; 3],
             last_frame_ms: js_sys::Date::now(),
+            next_round_at: None,
             score_bump_requested: false,
             menu_requested: false,
             goto_section: None,
@@ -124,27 +152,50 @@ impl ColorsApp {
         Ok(app)
     }
 
+    /// Извлечение индекса из колоды (Shuffle Bag): без повторов подряд.
+    /// Если колода пуста — заполняется числами 0..len и перемешивается
+    /// алгоритмом Фишера-Йетса; если верхний элемент совпадает с
+    /// last_item_idx (и len > 1) — меняется местами с первым элементом.
+    fn next_from_deck(&mut self, len: usize) -> usize {
+        if self.state.deck.is_empty() {
+            self.state.deck = (0..len).collect();
+            // Алгоритм Фишера-Йетса
+            for i in (1..len).rev() {
+                let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
+                self.state.deck.swap(i, j);
+            }
+            // Верхний элемент (последний) не должен совпадать с прошлым
+            if len > 1 {
+                if let Some(last) = self.state.last_item_idx {
+                    if *self.state.deck.last().unwrap() == last {
+                        self.state.deck.swap(0, len - 1);
+                    }
+                }
+            }
+        }
+        let idx = self.state.deck.pop().unwrap_or(0);
+        self.state.last_item_idx = Some(idx);
+        idx
+    }
+
     /// Новый пример под текущий подуровень.
-    /// Загаданный цвет гарантированно отличается от last_hex — один и тот же
-    /// цвет не повторяется подряд во всех 3 подуровнях.
+    /// Выбор цвета/рецепта идёт через колоду (Shuffle Bag) — один и тот же
+    /// элемент не повторяется подряд; эмодзи-якорь выбирается случайно и
+    /// сохраняется в State, чтобы не мерцать при перерисовке кадров.
     fn new_round(&mut self) {
         self.state.message = None;
         self.state.msg_until = None;
         self.state.hint_active = false;
+        self.next_round_at = None;
         self.state.options.clear();
         match self.state.level {
             SubLevel::Basic => {
                 // Показываем крупный цвет + предмет-якорь; ребёнок выбирает
                 // карточку с правильным названием цвета из трёх
-                let mut correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
-                if let Some(last) = self.state.last_hex {
-                    let mut guard = 0;
-                    while BASIC_COLORS[correct].hex == last && guard < 50 {
-                        correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
-                        guard += 1;
-                    }
-                }
+                let correct = self.next_from_deck(BASIC_COLORS.len());
                 self.state.last_hex = Some(BASIC_COLORS[correct].hex);
+                // Случайный эмодзи-якорь (сохраняется — не мерцает)
+                self.state.task_emoji = BASIC_COLORS[correct].emojis[self.rng.next_u32() as usize % 3];
                 let mut idxs = vec![correct];
                 while idxs.len() < 3 {
                     let c = self.rng.next_u32() as usize % BASIC_COLORS.len();
@@ -168,15 +219,10 @@ impl ColorsApp {
             SubLevel::Shades => {
                 // Выбираем предмет заданного цвета среди трёх карточек-предметов.
                 // Каждый предмет привязан к своему цвету (якорь из Basic).
-                let mut correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
-                if let Some(last) = self.state.last_hex {
-                    let mut guard = 0;
-                    while BASIC_COLORS[correct].hex == last && guard < 50 {
-                        correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
-                        guard += 1;
-                    }
-                }
+                let correct = self.next_from_deck(BASIC_COLORS.len());
                 self.state.last_hex = Some(BASIC_COLORS[correct].hex);
+                // Случайный эмодзи-якорь правильного цвета (сохраняется)
+                self.state.task_emoji = BASIC_COLORS[correct].emojis[self.rng.next_u32() as usize % 3];
                 let mut idxs = vec![correct];
                 while idxs.len() < 3 {
                     let c = self.rng.next_u32() as usize % BASIC_COLORS.len();
@@ -190,22 +236,18 @@ impl ColorsApp {
                 }
                 self.state.correct_idx = idxs.iter().position(|&c| c == correct).unwrap_or(0);
                 for &c in idxs.iter() {
+                    // На карточках — эмодзи предмета этого цвета (случайный из 3)
+                    let emoji = BASIC_COLORS[c].emojis[self.rng.next_u32() as usize % 3];
                     self.state.options.push(OptionCard {
                         hex: BASIC_COLORS[c].hex,
-                        label: BASIC_COLORS[c].emoji,
+                        label: emoji,
                     });
                 }
             }
             SubLevel::Mixing => {
-                // Два полупрозрачных круга красок; ребёнок выбирает итоговый цвет
-                let mut m = self.rng.next_u32() as usize % MIXES.len();
-                if let Some(last) = self.state.last_hex {
-                    let mut guard = 0;
-                    while MIXES[m].result == last && guard < 50 {
-                        m = (m + 1) % MIXES.len();
-                        guard += 1;
-                    }
-                }
+                // Два полупрозрачных круга красок; ребёнок выбирает итоговый цвет.
+                // Рецепт выбирается через колоду — без повторов подряд.
+                let m = self.next_from_deck(MIXES.len());
                 self.state.mix_a = MIXES[m].a;
                 self.state.mix_b = MIXES[m].b;
                 let correct = MIXES[m].result;
@@ -224,11 +266,14 @@ impl ColorsApp {
                 }
                 self.state.correct_idx = results.iter().position(|&c| c == correct).unwrap_or(0);
                 for r in results {
-                    let label = BASIC_COLORS
+                    // Название итога: сначала из рецептов смешивания (нигде нет
+                    // слова «Другой»), затем из базовой палитры
+                    let label = MIXES
                         .iter()
-                        .find(|c| c.hex == r)
-                        .map(|c| c.name)
-                        .unwrap_or("Другой");
+                        .find(|m| m.result == r)
+                        .map(|m| m.result_name)
+                        .or_else(|| BASIC_COLORS.iter().find(|c| c.hex == r).map(|c| c.name))
+                        .unwrap_or("Цвет");
                     self.state.options.push(OptionCard { hex: r, label });
                 }
             }
@@ -253,6 +298,9 @@ impl ColorsApp {
             self.state.hint_active = false;
             self.score_bump_requested = true;
             self.set_message("Отлично! ⭐");
+            // Пауза показа результата: правильный вариант подсвечен зелёным
+            // 1 секунду, затем новый раунд (карточки заблокированы)
+            self.next_round_at = Some(js_sys::Date::now() + 1000.0);
         } else {
             // Безошибочное обучение: после 2 ошибок — мягкая подсветка
             self.state.wrong_streak += 1;
@@ -330,25 +378,27 @@ impl ColorsApp {
         let ctx = self.ctx.clone();
         match self.state.level {
             SubLevel::Basic => {
-                // Крупная карточка с цветом и предметом-якорем
-                let correct = self.state.options[self.state.correct_idx].clone();
+                // Светлая полупрозрачная «стеклянная» карточка: цвет фона НЕ
+                // выдаёт правильный ответ — ребёнок сопоставляет предмет сверху
+                // с цветными карточками снизу. Мягкая тень со смещением +4px.
                 let (cx, cy, cw, ch) = (110.0, 200.0, 200.0, 200.0);
                 ctx.begin_path();
-                round_rect(&ctx, cx, cy, cw, ch, 20.0);
-                ctx.set_fill_style_str(correct.hex);
+                round_rect(&ctx, cx, cy + 4.0, cw, ch, 20.0);
+                ctx.set_fill_style_str("rgba(176, 190, 197, 0.45)");
                 ctx.fill();
-                ctx.set_stroke_style_str("#90a4ae");
-                ctx.set_line_width(3.0);
+                ctx.begin_path();
+                round_rect(&ctx, cx, cy, cw, ch, 20.0);
+                ctx.set_fill_style_str("rgba(255, 255, 255, 0.85)");
+                ctx.fill();
+                ctx.set_stroke_style_str("rgba(255, 255, 255, 0.95)");
+                ctx.set_line_width(2.0);
                 ctx.stroke();
-                // Предмет-якорь (эмодзи) по центру карточки
-                let label = BASIC_COLORS
-                    .iter()
-                    .find(|c| c.hex == correct.hex)
-                    .map(|c| c.emoji)
-                    .unwrap_or("");
-                ctx.set_font("64px Arial");
+                // Крупный цветной предмет по центру карточки — выбранный в
+                // new_round и сохранённый в State (не мерцает при перерисовке)
+                let label = self.state.task_emoji;
+                ctx.set_font("92px Arial");
                 let tw = text_width(&ctx, label);
-                let _ = ctx.fill_text(label, cx + (cw - tw) / 2.0, cy + ch / 2.0 + 22.0);
+                let _ = ctx.fill_text(label, cx + (cw - tw) / 2.0, cy + ch / 2.0 + 32.0);
 
                 // Вопрос
                 ctx.set_fill_style_str("#37474f");
@@ -361,13 +411,8 @@ impl ColorsApp {
                 // Задание: выбери предмет заданного цвета — показываем цветную плашку
                 let correct = self.state.options[self.state.correct_idx].clone();
                 let (cx, cy, cw, ch) = (110.0, 200.0, 200.0, 200.0);
-                ctx.begin_path();
-                round_rect(&ctx, cx, cy, cw, ch, 20.0);
-                ctx.set_fill_style_str(correct.hex);
-                ctx.fill();
-                ctx.set_stroke_style_str("#90a4ae");
-                ctx.set_line_width(3.0);
-                ctx.stroke();
+                // Тактильный цветной блок без серой рамки: мягкий бортик-тень снизу
+                draw_tactile_card(&ctx, cx, cy, cw, ch, 20.0, correct.hex, "#b0bec5");
 
                 ctx.set_fill_style_str("#37474f");
                 ctx.set_font("bold 18px Arial");
@@ -434,34 +479,41 @@ impl ColorsApp {
             ctx.save();
             let _ = ctx.translate(cx, cy);
             let _ = ctx.scale(scale, scale);
-            // Карточка
-            ctx.begin_path();
-            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0);
-            ctx.set_fill_style_str("#ffffff");
-            ctx.fill();
-            // Рамка: при мягкой подсказке правильный вариант — зелёная рамка
+            // Тактильная белая карточка без серой рамки: мягкий бортик-тень снизу
+            draw_tactile_card(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0, "#ffffff", "#cfd8dc");
+            // Зелёная рамка только при мягкой подсказке ИЛИ во время паузы
+            // показа результата (правильный вариант подсвечен 1 секунду)
             let is_hint = self.state.hint_active && i == self.state.correct_idx;
-            if is_hint {
+            let is_pause_correct = self.next_round_at.is_some() && i == self.state.correct_idx;
+            if is_hint || is_pause_correct {
+                ctx.begin_path();
+                round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0);
                 ctx.set_stroke_style_str("#66bb6a");
                 ctx.set_line_width(4.0);
-            } else {
-                ctx.set_stroke_style_str("#90a4ae");
-                ctx.set_line_width(2.0);
+                ctx.stroke();
             }
-            ctx.stroke();
-            // Цветной круг/квадрат внутри карточки
             let opt = &self.state.options[i];
-            ctx.begin_path();
-            round_rect(&ctx, -bw / 2.0 + 12.0, -bh / 2.0 + 12.0, bw - 24.0, bh - 52.0, 10.0);
-            ctx.set_fill_style_str(opt.hex);
-            ctx.fill();
-            // Подпись (название цвета или эмодзи предмета)
-            if !opt.label.is_empty() {
-                ctx.set_fill_style_str("#37474f");
-                let font_size = if opt.label.chars().count() > 2 { 13 } else { 28 };
-                ctx.set_font(&format!("bold {}px Arial", font_size));
+            if self.state.level == SubLevel::Shades {
+                // «Оттенки»: НЕ рисуем цветной квадрат внутри карточки — он
+                // выдавал бы правильный предмет. Только чистая белая тактильная
+                // карточка и крупный предмет (эмодзи) по центру.
+                ctx.set_font("52px Arial");
                 let tw = text_width(&ctx, opt.label);
-                let _ = ctx.fill_text(opt.label, -tw / 2.0, bh / 2.0 - 14.0);
+                let _ = ctx.fill_text(opt.label, -tw / 2.0, 18.0);
+            } else {
+                // «Цвета» и «Смешивание»: цветной квадрат + подпись снизу
+                ctx.begin_path();
+                round_rect(&ctx, -bw / 2.0 + 12.0, -bh / 2.0 + 12.0, bw - 24.0, bh - 52.0, 10.0);
+                ctx.set_fill_style_str(opt.hex);
+                ctx.fill();
+                // Подпись (название цвета или эмодзи предмета)
+                if !opt.label.is_empty() {
+                    ctx.set_fill_style_str("#37474f");
+                    let font_size = if opt.label.chars().count() > 2 { 13 } else { 28 };
+                    ctx.set_font(&format!("bold {}px Arial", font_size));
+                    let tw = text_width(&ctx, opt.label);
+                    let _ = ctx.fill_text(opt.label, -tw / 2.0, bh / 2.0 - 14.0);
+                }
             }
             ctx.restore();
         }
@@ -512,10 +564,18 @@ impl ColorsApp {
                 if self.state.level != *lv {
                     self.state.level = *lv;
                     self.state.wrong_streak = 0;
+                    self.next_round_at = None;
+                    // Колода принадлежит предыдущему подуровню — очищаем
+                    self.state.deck.clear();
                     self.new_round();
                 }
                 return;
             }
+        }
+
+        // Пауза показа результата: карточки заблокированы от повторного нажатия
+        if self.next_round_at.is_some() {
+            return;
         }
 
         // Карточки-варианты
@@ -548,6 +608,13 @@ impl ColorsApp {
             if now_ms >= until {
                 self.state.message = None;
                 self.state.msg_until = None;
+            }
+        }
+
+        // Пауза показа результата истекла — новый раунд
+        if let Some(at) = self.next_round_at {
+            if now_ms >= at {
+                self.new_round();
             }
         }
 

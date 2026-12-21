@@ -15,7 +15,8 @@ export function debug_state(): string;
 /**
  * Переключение раздела из JS (верхняя навигация в index.html):
  * 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы,
- * 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции.
+ * 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции,
+ * 8 = Карточки просьб, 9 = Что лишнее?.
  * Возвращает true при успехе.
  */
 export function goto_section(idx: number): boolean;
@@ -28,7 +29,9 @@ export interface InitOutput {
     readonly clockgame_new: (a: number, b: number) => [number, number, number];
     readonly debug_state: () => [number, number];
     readonly goto_section: (a: number) => number;
-    readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke___web_sys_e5aefd8e8b3b941c___features__gen_PointerEvent__PointerEvent______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke___web_sys_eaf4f1a1a3f44c14___features__gen_WheelEvent__WheelEvent______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke___web_sys_eaf4f1a1a3f44c14___features__gen_WheelEvent__WheelEvent______true__4: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke___web_sys_eaf4f1a1a3f44c14___features__gen_WheelEvent__WheelEvent______true__5: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly wasm_bindgen_7f194e2201f1b568___convert__closures_____invoke_______true__1_: (a: number, b: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

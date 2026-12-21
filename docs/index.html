@@ -60,9 +60,12 @@
     <div id="game-wrap">
         <canvas id="clock-canvas"></canvas>
     </div>
+    <!-- Диагностика синтеза речи: мелкий серый текст внизу экрана (виден
+         родителям при открытии на телефоне; обновляется из JS) -->
+    <div id="tts-status" style="position:fixed;left:0;right:0;bottom:2px;text-align:center;font:10px Arial,sans-serif;color:#9e9e9e;pointer-events:none;z-index:10;"></div>
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=997524';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=999500';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -92,48 +95,113 @@
             window.visualViewport.addEventListener('resize', fitCanvas);
         }
 
-        // Прогрев списка голосов Web Speech API при первом касании экрана:
-        // на Android Chrome и iOS Safari getVoices() часто пуст при загрузке
-        // и заполняется асинхронно — вызываем его по touchstart/pointerdown,
-        // чтобы русский голос был найден при первой озвучке. Слушатель
-        // одноразовый; пустой speak("") НЕ вызываем, чтобы не мешать первому
-        // реальному клику.
+        // ---------- Диагностика синтеза речи (видна родителям на телефоне) ----------
+        // Кэш голосов: на Android Chrome и iOS Safari getVoices() часто пуст
+        // при загрузке и заполняется асинхронно — слушаем onvoiceschanged.
+        let cachedVoices = [];
+        function refreshVoices() {
+            if (!window.speechSynthesis) return;
+            cachedVoices = window.speechSynthesis.getVoices() || [];
+            updateTtsStatus();
+        }
+
+        // Строка диагностики: «Голоса: N (RU: да/нет) | Статус: ok/started/err».
+        // Показывается ТОЛЬКО в DOM-оверлее внизу экрана (canvas-вывод убран,
+        // чтобы строка не дублировалась); читается Rust-меню через __ttsStatus.
+        function updateTtsStatus() {
+            const synth = window.speechSynthesis;
+            const n = cachedVoices.length;
+            const hasRu = cachedVoices.some(v => (v.lang || '').toLowerCase().startsWith('ru'));
+            let status;
+            if (!synth) {
+                status = 'нет API';
+            } else if (window.__ttsLastError) {
+                status = 'err: ' + window.__ttsLastError;
+            } else if (window.__ttsStarted) {
+                status = 'started';
+            } else {
+                status = 'ok';
+            }
+            const line = 'Голоса: ' + n + ' (RU: ' + (hasRu ? 'да' : 'нет') + ') | Статус: ' + status;
+            window.__ttsStatus = line;
+            const el = document.getElementById('tts-status');
+            if (el) el.textContent = line;
+        }
+
+        // Прогрев списка голосов при загрузке и при первом касании экрана
         function warmUpVoices() {
             if (window.speechSynthesis) {
                 window.speechSynthesis.getVoices();
             }
         }
+        if (window.speechSynthesis) {
+            window.speechSynthesis.onvoiceschanged = refreshVoices;
+        }
         document.addEventListener('touchstart', warmUpVoices, { passive: true, once: true });
         document.addEventListener('pointerdown', warmUpVoices, { passive: true, once: true });
 
         // ---------- Надёжная озвучка для мобильных (iOS Safari / Android Chrome) ----------
-        // Баг мобильного Chrome/Safari: синхронный cancel() прямо перед
-        // speak() глушит саму новую фразу. Решение: если очередь занята —
-        // cancel() и speakNow() через setTimeout(40мс); если пуста — сразу
-        // в синхронном обработчике касания. Объект фразы храним в window,
-        // чтобы мобильный GC не убил его до начала воспроизведения.
+        // Баг мобильного Chrome/Android WebView: если явно присвоить
+        // u.voice = ... из getVoices(), движок Google TTS часто молчит.
+        // Решение: задаём ТОЛЬКО u.lang = 'ru-RU' (не трогая u.voice!) —
+        // система сама берёт рабочий системный голос. Плюс:
+        //  1) __appSpeak сохраняет текст в __pendingSpeakText; глобальный
+        //     слушатель touchend/click (capture) синхронно запускает фразу
+        //     прямо из доверенного события мобильного браузера;
+        //  2) при ошибке/блокировке speechSynthesis в статус выводится
+        //     точная причина (err: <e.error>).
+        // Резервный Google Translate TTS (<audio>) ОТКЛЮЧЁН: на мобильных
+        // он блокируется политикой CORS/ORB и даёт ошибку.
+
+        // Запуск фразы через системный синтезатор: только u.lang, без u.voice
+        function speakWithSynth(text) {
+            const synth = window.speechSynthesis;
+            if (!synth || !text) return;
+            // Отменяем предыдущую фразу только если она реально звучит
+            if (synth.speaking || synth.pending) {
+                try { synth.cancel(); } catch (e) {}
+            }
+            try { synth.resume(); } catch (e) {}
+            const u = new SpeechSynthesisUtterance(text);
+            // ВАЖНО: только u.lang — НЕ присваиваем u.voice! Явный выбор
+            // голоса из getVoices() молчит в мобильном Chrome/Android WebView
+            u.lang = 'ru-RU';
+            u.rate = 0.95;
+            u.volume = 1.0;
+            // Контроль запуска: onstart подтверждает, что фраза действительно зазвучала
+            window.__ttsStarted = false;
+            u.onstart = function () {
+                window.__ttsStarted = true;
+                updateTtsStatus();
+            };
+            u.onend = function () {
+                window.__ttsStarted = false;
+                updateTtsStatus();
+            };
+            u.onerror = function (ev) {
+                // Точная причина блокировки/ошибки синтеза — в статус
+                const code = (ev && ev.error) ? ev.error : 'unknown';
+                window.__ttsLastError = String(code);
+                updateTtsStatus();
+            };
+            // Удержание от сборщика мусора до начала воспроизведения
+            window.__lastUtterance = u;
+            try {
+                synth.speak(u);
+                window.__ttsLastError = null;
+            } catch (e) {
+                window.__ttsLastError = String(e && e.message ? e.message : e);
+            }
+            updateTtsStatus();
+        }
+
         window.__appSpeak = function (text) {
-            if (!window.speechSynthesis || !text) return;
-
-            function speakNow() {
-                try { window.speechSynthesis.resume(); } catch (e) {}
-                const u = new SpeechSynthesisUtterance(text);
-                u.lang = 'ru-RU';
-                u.rate = 0.95;
-                u.volume = 1.0;
-                // Удержание от сборщика мусора до начала воспроизведения
-                window.__lastUtterance = u;
-                try { window.speechSynthesis.speak(u); } catch (e) {}
-            }
-
-            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-                window.speechSynthesis.cancel();
-                // Задержка 40мс после cancel() решает баг мобильного
-                // Chrome/Safari, когда cancel() глушит следующую фразу
-                setTimeout(speakNow, 40);
-            } else {
-                speakNow();
-            }
+            if (!text) return;
+            // Сохраняем текст: если системный speak() заблокирован (не в
+            // доверенном жесте), глобальный слушатель touchend/click
+            // запустит фразу синхронно из доверенного события
+            window.__pendingSpeakText = text;
+            speakWithSynth(text);
         };
 
         window.__appStopSpeak = function () {
@@ -142,11 +210,51 @@
             }
         };
 
+        // Разблокировка синтеза речи доверенным жестом: touchend/click
+        // (НЕ pointerdown!) — мобильный Safari/Chrome разрешают speak()
+        // только из синхронного обработчика доверенного жеста. Тихий пустой
+        // utterance «размораживает» движок; если есть отложенная фраза
+        // (__pendingSpeakText) — запускаем её СИНХРОННО прямо здесь.
+        window.__ttsUnlocked = false;
+        function unlockTts() {
+            const synth = window.speechSynthesis;
+            if (!synth) return;
+            try {
+                const u = new SpeechSynthesisUtterance(' ');
+                u.volume = 0.01;
+                synth.speak(u);
+                window.__ttsUnlocked = true;
+            } catch (e) {}
+            // Отложенная фраза из заблокированного pointerdown — запускаем
+            // синхронно из доверенного события touchend/click
+            if (window.__pendingSpeakText) {
+                const text = window.__pendingSpeakText;
+                window.__pendingSpeakText = null;
+                speakWithSynth(text);
+            }
+        }
+        // Повтор последней отложенной фразы, если браузер отклонил вызов
+        // из pointerdown (синхронный повтор в доверенном жесте touchend/click)
+        window.__ttsRetry = function () {
+            const synth = window.speechSynthesis;
+            if (!synth) return;
+            unlockTts();
+            if (window.__lastUtterance && !synth.speaking && !synth.pending) {
+                try { synth.speak(window.__lastUtterance); } catch (e) {}
+            }
+        };
+        // Глобальные слушатели в фазе capture: срабатывают раньше обработчиков
+        // канваса и гарантированно в контексте доверенного жеста
+        window.addEventListener('touchend', unlockTts, { capture: true, passive: true });
+        window.addEventListener('click', unlockTts, { capture: true, passive: true });
+
         async function main() {
             await init();
             new ClockGame('clock-canvas');
             window.debugState = () => debug_state();
             fitCanvas();
+            // Первичная диагностика синтеза речи (голоса могли загрузиться)
+            refreshVoices();
         }
 
         main().catch(console.error);

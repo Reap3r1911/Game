@@ -1,9 +1,9 @@
 //! Раздел «Карточки просьб» — упрощённый PECS (Picture Exchange Communication
 //! System) для неговорящих и малоговорящих детей с РАС.
-//! 48 крупных тактильных карточек в 4 категориях («Базовые», «Еда», «Занятия»,
-//! «Люди и места»): нажатие добавляет карточку в верхнюю полосу фразы
-//! «Я хочу...» (до 3 карточек) и ВСЕГДА озвучивается голосом (независимо от
-//! настройки звука в играх — это коммуникатор, а не тренажёр).
+//! 60 крупных тактильных карточек в 5 категориях («Базовые», «Еда», «Занятия»,
+//! «Люди и места», «Гигиена»): нажатие добавляет карточку в верхнюю полосу
+//! фразы «Я хочу...» (до 3 карточек) и ВСЕГДА озвучивается голосом
+//! (независимо от настройки звука в играх — это коммуникатор, а не тренажёр).
 
 use wasm_bindgen::prelude::*;
 use web_sys::CanvasRenderingContext2d;
@@ -24,6 +24,8 @@ enum Category {
     Activities,
     /// «Люди и места»: люди и локации (12 карточек)
     PeoplePlaces,
+    /// «Гигиена»: туалет, мытьё рук, зубы, душ (12 карточек)
+    Hygiene,
 }
 
 impl Category {
@@ -35,6 +37,7 @@ impl Category {
             Category::Food => "Еда",
             Category::Activities => "Занятия",
             Category::PeoplePlaces => "Люди и места",
+            Category::Hygiene => "Гигиена",
         }
     }
 }
@@ -112,6 +115,22 @@ const PEOPLE_PLACES_CARDS: [PecCard; 12] = [
     PecCard { emoji: "🛏️", name: "В кровать", speak_text: "В кровать" },
 ];
 
+/// Карточки категории «Гигиена» (сетка 3×4): туалет, мытьё рук, зубы, душ
+const HYGIENE_CARDS: [PecCard; 12] = [
+    PecCard { emoji: "🚽", name: "На горшок", speak_text: "На горшок" },
+    PecCard { emoji: "🧻", name: "Бумага", speak_text: "Бумага" },
+    PecCard { emoji: "🚰", name: "Открыть кран", speak_text: "Открыть кран" },
+    PecCard { emoji: "🧼", name: "Мыло", speak_text: "Мыло" },
+    PecCard { emoji: "🫧", name: "Мыть руки", speak_text: "Мыть руки" },
+    PecCard { emoji: "🧻", name: "Полотенце", speak_text: "Полотенце" },
+    PecCard { emoji: "🪥", name: "Зубная щётка", speak_text: "Зубная щётка" },
+    PecCard { emoji: "🧴", name: "Зубная паста", speak_text: "Зубная паста" },
+    PecCard { emoji: "😁", name: "Чистить зубы", speak_text: "Чистить зубы" },
+    PecCard { emoji: "🚿", name: "Душ", speak_text: "Душ" },
+    PecCard { emoji: "🛁", name: "Ванна", speak_text: "Ванна" },
+    PecCard { emoji: "🪮", name: "Расчёска", speak_text: "Расчёска" },
+];
+
 /// Состояние раздела
 struct State {
     category: Category,
@@ -161,6 +180,7 @@ impl PecsApp {
             Category::Food => &FOOD_CARDS,
             Category::Activities => &ACTIVITIES_CARDS,
             Category::PeoplePlaces => &PEOPLE_PLACES_CARDS,
+            Category::Hygiene => &HYGIENE_CARDS,
         }
     }
 
@@ -221,17 +241,18 @@ impl PecsApp {
             return;
         }
 
-        // Сегментированный переключатель категорий (4 вкладки)
+        // Сегментированный переключатель категорий (5 вкладок)
         for (i, cat) in [
             Category::Basic,
             Category::Food,
             Category::Activities,
             Category::PeoplePlaces,
+            Category::Hygiene,
         ]
         .iter()
         .enumerate()
         {
-            let (bx, by, bw, bh) = segmented_rect(i, 4);
+            let (bx, by, bw, bh) = segmented_rect(i, 5);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 if self.state.category != *cat {
                     self.state.category = *cat;
@@ -387,14 +408,15 @@ impl PecsApp {
         let tw = text_width(&ctx, title);
         let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
 
-        // Сегментированный переключатель категорий (4 вкладки)
+        // Сегментированный переключатель категорий (5 вкладок)
         {
-            let labels = ["Базовые", "Еда", "Занятия", "Люди и места"];
+            let labels = ["Базовые", "Еда", "Занятия", "Люди и места", "Гигиена"];
             let active = match self.state.category {
                 Category::Basic => 0,
                 Category::Food => 1,
                 Category::Activities => 2,
                 Category::PeoplePlaces => 3,
+                Category::Hygiene => 4,
             };
             draw_segmented_control(&ctx, &labels, active);
         }

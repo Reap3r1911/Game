@@ -338,6 +338,36 @@ pub fn stop_speech() {
     }
 }
 
+/// Читаает строку диагностики синтеза речи из `window.__ttsStatus` (обновляется
+/// JS-хелперами в docs/index.html). Пуста, если диагностика ещё не готова.
+pub fn tts_status() -> String {
+    let Some(window) = web_sys::window() else { return String::new() };
+    match js_sys::Reflect::get(&window, &js_sys::JsString::from("__ttsStatus")) {
+        Ok(v) => v.as_string().unwrap_or_default(),
+        Err(_) => String::new(),
+    }
+}
+
+/// Мелкая серая строка диагностики синтеза речи внизу главного меню (на траве,
+/// y=795): «Голоса: N (RU: да/нет) | Статус: ok». Родителям сразу видно, видит
+/// ли браузер синтезатор речи и загружен ли русский голос. Пустая строка —
+/// ничего не рисуем.
+///
+/// НЕ вызывается: диагностика выводится только DOM-оверлеем #tts-status в
+/// docs/index.html (иначе строка дублируется в canvas и в DOM). Оставлено как
+/// легаси-хелпер — помечено #[allow(dead_code)] по правилам проекта.
+#[allow(dead_code)]
+pub fn draw_tts_status(ctx: &CanvasRenderingContext2d, y: f64) {
+    let line = tts_status();
+    if line.is_empty() {
+        return;
+    }
+    ctx.set_fill_style_str("#9e9e9e");
+    ctx.set_font("10px Arial");
+    let tw = text_width(ctx, &line);
+    let _ = ctx.fill_text(&line, (CANVAS_W - tw) / 2.0, y);
+}
+
 /// Мягкий двухслойный плавный холм травы внизу экрана (задний слой светлее,
 /// передний — основной). Нижняя граница сохраняется для персонажей и звёздочек.
 pub fn draw_grass_hills(ctx: &CanvasRenderingContext2d) {

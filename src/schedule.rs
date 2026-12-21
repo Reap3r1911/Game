@@ -19,6 +19,7 @@ enum Mode {
     FirstThen, // «Сначала → Потом» — пары бытовых дел
     MyDay,     // «Мой день» — цепочка из 4 дел (Утро/День/Вечер)
     Constructor, // «Конструктор» — сборка своей пары «Сначала → Потом»
+    Algorithms, // «Алгоритмы» — пошаговые бытовые цепочки (туалет, мытьё рук…)
 }
 
 impl Mode {
@@ -27,6 +28,7 @@ impl Mode {
             Mode::FirstThen => "Сначала → Потом",
             Mode::MyDay => "Мой день",
             Mode::Constructor => "Конструктор",
+            Mode::Algorithms => "Алгоритмы",
         }
     }
 }
@@ -115,6 +117,68 @@ const DAY_CHAINS: [DayChain; 3] = [
     DayChain { steps: ["Ужинать", "Играть", "Купаться", "Слушать сказку"] },
 ];
 
+/// Шаг бытового алгоритма: эмодзи + подпись (как на настенных карточках PECS)
+#[derive(Clone, Copy)]
+struct AlgoStep {
+    emoji: &'static str,
+    name: &'static str,
+}
+
+/// Пошаговый бытовой алгоритм (6 шагов строго по порядку)
+struct AlgoChain {
+    title: &'static str,
+    steps: [AlgoStep; 6],
+}
+
+/// Четыре бытовых алгоритма для детей с РАС (приучение к горшку/туалету,
+/// мытьё рук, чистка зубов, душ) — визуальные карточки-алгоритмы
+const ALGO_CHAINS: [AlgoChain; 4] = [
+    AlgoChain {
+        title: "Мыть руки",
+        steps: [
+            AlgoStep { emoji: "🚰", name: "Открыть кран" },
+            AlgoStep { emoji: "💦", name: "Намочить руки" },
+            AlgoStep { emoji: "🧼", name: "Взять мыло" },
+            AlgoStep { emoji: "🫧", name: "Намылить руки" },
+            AlgoStep { emoji: "🚿", name: "Смыть мыло" },
+            AlgoStep { emoji: "🧻", name: "Вытереть руки" },
+        ],
+    },
+    AlgoChain {
+        title: "Туалет",
+        steps: [
+            AlgoStep { emoji: "👖", name: "Снять штаны" },
+            AlgoStep { emoji: "🚽", name: "Сесть на горшок" },
+            AlgoStep { emoji: "🧻", name: "Взять бумагу" },
+            AlgoStep { emoji: "✨", name: "Вытереться" },
+            AlgoStep { emoji: "👖", name: "Надеть штаны" },
+            AlgoStep { emoji: "🧼", name: "Помыть руки" },
+        ],
+    },
+    AlgoChain {
+        title: "Чистить зубы",
+        steps: [
+            AlgoStep { emoji: "🪥", name: "Взять щётку" },
+            AlgoStep { emoji: "💧", name: "Намочить щётку" },
+            AlgoStep { emoji: "🧴", name: "Выдавить пасту" },
+            AlgoStep { emoji: "😁", name: "Почистить зубы" },
+            AlgoStep { emoji: "🥛", name: "Прополоскать рот" },
+            AlgoStep { emoji: "🧻", name: "Вытереться" },
+        ],
+    },
+    AlgoChain {
+        title: "Принять душ",
+        steps: [
+            AlgoStep { emoji: "🚿", name: "Включить душ" },
+            AlgoStep { emoji: "💦", name: "Намочить тело" },
+            AlgoStep { emoji: "🧼", name: "Намылить тело" },
+            AlgoStep { emoji: "🧴", name: "Помыть голову" },
+            AlgoStep { emoji: "🚿", name: "Смыть пену" },
+            AlgoStep { emoji: "🛁", name: "Вытереться полотенцем" },
+        ],
+    },
+];
+
 /// Состояние раздела
 struct State {
     mode: Mode,
@@ -138,6 +202,10 @@ struct State {
     custom_pair: Option<(usize, usize)>,
     /// Конструктор: редактируется ли слот «ПОТОМ» (иначе «СНАЧАЛА»)
     editing_second: bool,
+    /// Индекс выбранного алгоритма (режим Algorithms)
+    algo_idx: usize,
+    /// Сколько шагов алгоритма выполнено (0..6) — режим Algorithms
+    algo_done: u32,
 }
 
 /// Приложение раздела «Визуальное расписание»
@@ -177,6 +245,8 @@ impl ScheduleApp {
                 last_pair: None,
                 custom_pair: None,
                 editing_second: false,
+                algo_idx: 0,
+                algo_done: 0,
             },
             rng: Rng((js_sys::Date::now() as u32).max(1)),
             btn_press: [0.0; 3],
@@ -247,6 +317,14 @@ impl ScheduleApp {
             }
             Mode::Constructor => {
                 // В конструкторе раунд не генерируется — только сборка пары
+            }
+            Mode::Algorithms => {
+                // Алгоритм: сброс прогресса и озвучка первого шага цепочки
+                self.state.algo_done = 0;
+                crate::common::speak(
+                    &format!("{}: шаг 1. {}", ALGO_CHAINS[self.state.algo_idx].title, ALGO_CHAINS[self.state.algo_idx].steps[0].name),
+                    Self::sound_on(),
+                );
             }
         }
     }
@@ -343,6 +421,31 @@ impl ScheduleApp {
         (60.0, 600.0, 300.0, 52.0)
     }
 
+    /// Прямоугольник кнопки алгоритма i (Мыть руки/Туалет/Зубы/Душ) —
+    /// строка под сегментированным контролом (4 капсулы)
+    fn algo_tab_rect(&self, i: usize) -> (f64, f64, f64, f64) {
+        let bw = 91.0;
+        let gap = 8.0;
+        let total = bw * 4.0 + gap * 3.0;
+        let start_x = (CANVAS_W - total) / 2.0;
+        (start_x + i as f64 * (bw + gap), 126.0, bw, 38.0)
+    }
+
+    /// Прямоугольник шага алгоритма i в сетке 2 колонки × 3 ряда
+    /// (y=215..640): bw=188, bh=132, отступы 12/24px — строго выше холмов
+    /// травы и жетонной доски (y=786)
+    fn algo_step_rect(&self, i: usize) -> (f64, f64, f64, f64) {
+        let bw = 188.0;
+        let bh = 132.0;
+        let gap_x = 12.0;
+        let gap_y = 24.0;
+        let total_w = bw * 2.0 + gap_x;
+        let start_x = (CANVAS_W - total_w) / 2.0;
+        let col = i % 2;
+        let row = i / 2;
+        (start_x + col as f64 * (bw + gap_x), 215.0 + row as f64 * (bh + gap_y), bw, bh)
+    }
+
     // ---------- Отрисовка ----------
 
     pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
@@ -361,6 +464,7 @@ impl ScheduleApp {
             Mode::FirstThen => self.draw_first_then(),
             Mode::MyDay => self.draw_my_day(),
             Mode::Constructor => self.draw_constructor(),
+            Mode::Algorithms => self.draw_algorithms(),
         }
 
         // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
@@ -379,7 +483,7 @@ impl ScheduleApp {
             draw_help_modal(
                 &ctx,
                 "Как играть?",
-                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Во вкладке «Конструктор» собери своё расписание: выбери дело в слот СНАЧАЛА и награду в слот ПОТОМ из готовых карточек, затем нажми «Запустить расписание». Кнопка «?» напомнит правила.",
+                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Во вкладке «Конструктор» собери своё расписание: выбери дело в слот СНАЧАЛА и награду в слот ПОТОМ из готовых карточек, затем нажми «Запустить расписание». Во вкладке «Алгоритмы» нажимай шаги бытовых цепочек по порядку: мытьё рук, туалет, чистка зубов и душ. Кнопка «?» напомнит правила.",
             );
         }
     }
@@ -407,14 +511,20 @@ impl ScheduleApp {
         let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
     }
 
-    /// Переключатель режимов — единый сегментированный контрол
+    /// Переключатель режимов — единый сегментированный контрол (4 вкладки)
     fn draw_mode_switcher(&mut self) {
         let ctx = self.ctx.clone();
-        let labels = [Mode::FirstThen.label(), Mode::MyDay.label(), Mode::Constructor.label()];
+        let labels = [
+            Mode::FirstThen.label(),
+            Mode::MyDay.label(),
+            Mode::Constructor.label(),
+            Mode::Algorithms.label(),
+        ];
         let active = match self.state.mode {
             Mode::FirstThen => 0,
             Mode::MyDay => 1,
             Mode::Constructor => 2,
+            Mode::Algorithms => 3,
         };
         draw_segmented_control(&ctx, &labels, active);
     }
@@ -634,6 +744,81 @@ impl ScheduleApp {
         ctx.restore();
     }
 
+    /// Режим «Алгоритмы»: пошаговые бытовые цепочки (мытьё рук, туалет,
+    /// чистка зубов, душ). Ребёнок нажимает шаги строго по порядку: каждый
+    /// выполненный шаг отмечается зелёной галочкой и озвучивается следующий;
+    /// после 2 ошибок не по порядку — мягкая зелёная подсветка нужного шага.
+    fn draw_algorithms(&mut self) {
+        let ctx = self.ctx.clone();
+
+        // Переключатель алгоритмов: четыре тактильные капсулы под контролом
+        let titles = ["Мыть руки", "Туалет", "Зубы", "Душ"];
+        for (i, t) in titles.iter().enumerate() {
+            let (bx, by, bw, bh) = self.algo_tab_rect(i);
+            let active = self.state.algo_idx == i;
+            draw_tactile_card(
+                &ctx, bx, by, bw, bh, 12.0,
+                if active { "#1976d2" } else { "#ffffff" },
+                if active { "#0d47a1" } else { "#cfd8dc" },
+            );
+            ctx.set_fill_style_str(if active { "#ffffff" } else { "#546e7a" });
+            ctx.set_font("bold 13px Arial");
+            let tw = text_width(&ctx, t);
+            let _ = ctx.fill_text(t, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        }
+
+        // Заголовок цепочки и вопрос
+        let chain = &ALGO_CHAINS[self.state.algo_idx];
+        ctx.set_fill_style_str("#37474f");
+        ctx.set_font("bold 17px Arial");
+        let q = format!("{} — нажимай шаги по порядку", chain.title);
+        let qw = text_width(&ctx, &q);
+        let _ = ctx.fill_text(&q, (CANVAS_W - qw) / 2.0, 196.0);
+
+        // Сетка шагов 2 колонки × 3 ряда
+        for i in 0..6 {
+            let (x, y, w, h) = self.algo_step_rect(i);
+            let done = (i as u32) < self.state.algo_done;
+            // Подсказка после 2 ошибок: следующий шаг мягко подсвечен зелёным
+            let is_hint = self.state.hint_active && i as u32 == self.state.algo_done;
+            draw_tactile_card(
+                &ctx, x, y, w, h, 14.0,
+                if done { "#e8f5e9" } else { "#ffffff" },
+                if done { "#a5d6a7" } else { "#cfd8dc" },
+            );
+            // Цветной эмодзи шага сверху по центру
+            ctx.set_font(&format!("34px {}", EMOJI_FONT));
+            let ew = text_width(&ctx, chain.steps[i].emoji);
+            let _ = ctx.fill_text(chain.steps[i].emoji, x + (w - ew) / 2.0, y + 46.0);
+            // Подпись шага — умный перенос, не вылезает за карточку
+            ctx.set_fill_style_str(if done { "#2e7d32" } else { "#263238" });
+            ctx.set_font("bold 14px Arial");
+            draw_wrapped_text(&ctx, chain.steps[i].name, x + w / 2.0, y + h - 30.0, w - 20.0, 16.0);
+            // Номер шага в кружке слева сверху
+            ctx.begin_path();
+            let _ = ctx.arc(x + 24.0, y + 24.0, 13.0, 0.0, std::f64::consts::PI * 2.0);
+            ctx.set_fill_style_str(if done { "#66bb6a" } else { "#cfd8dc" });
+            ctx.fill();
+            ctx.set_fill_style_str("#ffffff");
+            ctx.set_font("bold 13px Arial");
+            let n = format!("{}", i + 1);
+            let nw = text_width(&ctx, &n);
+            let _ = ctx.fill_text(&n, x + 24.0 - nw / 2.0, y + 29.0);
+            // Галочка справа при выполнении
+            if done {
+                self.draw_check(x + w - 30.0, y + 26.0);
+            }
+            // Мягкая зелёная рамка подсказки на следующем шаге
+            if is_hint {
+                ctx.begin_path();
+                round_rect(&ctx, x, y, w, h, 14.0);
+                ctx.set_stroke_style_str("#66bb6a");
+                ctx.set_line_width(4.0);
+                ctx.stroke();
+            }
+        }
+    }
+
     /// Режим «Мой день»: выбор времени суток + цепочка из 4 шагов.
     /// Нажатие по порядку отмечает шаги галочкой; вся цепочка — звезда.
     fn draw_my_day(&mut self) {
@@ -767,7 +952,7 @@ impl ScheduleApp {
             self.show_help = true;
             // Озвучиваем правила модального окна «Как играть?»
             crate::common::speak(
-                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Во вкладке «Конструктор» собери своё расписание: выбери дело в слот СНАЧАЛА и награду в слот ПОТОМ из готовых карточек, затем нажми «Запустить расписание». Кнопка «?» напомнит правила.",
+                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Во вкладке «Конструктор» собери своё расписание: выбери дело в слот СНАЧАЛА и награду в слот ПОТОМ из готовых карточек, затем нажми «Запустить расписание». Во вкладке «Алгоритмы» нажимай шаги бытовых цепочек по порядку: мытьё рук, туалет, чистка зубов и душ. Кнопка «?» напомнит правила.",
                 Self::sound_on(),
             );
             return;
@@ -780,9 +965,17 @@ impl ScheduleApp {
             return;
         }
 
-        // Переключатель режимов (единый сегментированный контрол)
-        for (i, m) in [Mode::FirstThen, Mode::MyDay, Mode::Constructor].iter().enumerate() {
-            let (bx, by, bw, bh) = segmented_rect(i, 3);
+        // Переключатель режимов (единый сегментированный контрол, 4 вкладки)
+        for (i, m) in [
+            Mode::FirstThen,
+            Mode::MyDay,
+            Mode::Constructor,
+            Mode::Algorithms,
+        ]
+        .iter()
+        .enumerate()
+        {
+            let (bx, by, bw, bh) = segmented_rect(i, 4);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 if self.state.mode != *m {
                     self.state.mode = *m;
@@ -936,6 +1129,46 @@ impl ScheduleApp {
                     return;
                 }
             }
+            Mode::Algorithms => {
+                // Переключатель алгоритма (Мыть руки/Туалет/Зубы/Душ)
+                for i in 0..4 {
+                    let (bx, by, bw, bh) = self.algo_tab_rect(i);
+                    if point_in_rect(x, y, bx, by, bw, bh) {
+                        if self.state.algo_idx != i {
+                            self.state.algo_idx = i;
+                            self.state.wrong_streak = 0;
+                            self.state.hint_active = false;
+                            self.next_round_at = None;
+                            self.new_round();
+                        }
+                        return;
+                    }
+                }
+                // Шаги цепочки: нажатие строго по порядку отмечает следующий
+                let next = self.state.algo_done as usize;
+                if next < 6 {
+                    let (sx, sy, sw, sh) = self.algo_step_rect(next);
+                    if point_in_rect(x, y, sx, sy, sw, sh) {
+                        self.state.algo_done += 1;
+                        self.state.wrong_streak = 0;
+                        self.state.hint_active = false;
+                        if self.state.algo_done >= 6 {
+                            // Вся цепочка выполнена — звезда и новый раунд
+                            self.on_success();
+                        } else {
+                            // Озвучиваем следующий шаг цепочки
+                            let step = &ALGO_CHAINS[self.state.algo_idx].steps[self.state.algo_done as usize];
+                            crate::common::speak(
+                                &format!("Шаг {}. {}", self.state.algo_done + 1, step.name),
+                                Self::sound_on(),
+                            );
+                        }
+                        return;
+                    }
+                }
+                // Нажатие не по следующему шагу — мягкая подсказка
+                self.on_wrong();
+            }
         }
     }
 
@@ -984,12 +1217,14 @@ impl ScheduleApp {
     /// Отладочная информация
     pub fn debug_info(&self) -> String {
         format!(
-            "mode={:?}|pair={}|steps={}|score={}|custom={:?}|msg={}",
+            "mode={:?}|pair={}|steps={}|score={}|custom={:?}|algo={}|algo_done={}|msg={}",
             self.state.mode,
             self.state.pair_idx,
             self.state.done_steps,
             self.state.score,
             self.state.custom_pair,
+            self.state.algo_idx,
+            self.state.algo_done,
             self.state.message.as_deref().unwrap_or("-")
         )
     }

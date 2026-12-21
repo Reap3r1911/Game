@@ -16,6 +16,7 @@ mod schedule;
 mod wardrobe;
 mod emotions;
 mod pecs;
+mod odd_one_out;
 
 use common::{Assets, Cloud, Rng, Settings, Spring, CANVAS_H, CANVAS_W};
 
@@ -32,6 +33,8 @@ pub enum Screen {
     Emotions(emotions::EmotionsApp),
     /// «Карточки просьб» — упрощённый PECS-коммуникатор (Блок B ROADMAP)
     Pecs(pecs::PecsApp),
+    /// «Что лишнее?» — когнитивный тренажёр (Блок C ROADMAP)
+    OddOne(odd_one_out::OddOneOutApp),
 }
 
 /// Общий счётчик звёзд (localStorage) — виден во всех экранах
@@ -80,6 +83,9 @@ pub struct SharedRef<'a> {
     pub reset_confirm: &'a mut bool,
     pub weather: &'a mut crate::common::WeatherState,
     pub settings: &'a mut Settings,
+    /// Вертикальная прокрутка списка карточек главного меню (px). Используется
+    /// только в menu::draw/menu::click; в играх равна 0.0.
+    pub menu_scroll_y: f64,
 }
 
 /// Верхний уровень приложения: экран + общие ресурсы (ассеты, облака, счёт)
@@ -99,6 +105,12 @@ pub struct App {
     pub weather: crate::common::WeatherState,
     /// Настройки: тихий режим и озвучка (Блок A ROADMAP)
     pub settings: Settings,
+    /// Вертикальная прокрутка списка карточек главного меню (px, 0..max_scroll).
+    /// Обновляется перетаскиванием пальцем/мышью (порог 8px) и колёсиком мыши.
+    pub menu_scroll_y: f64,
+    /// Состояние жеста прокрутки меню: (нажато, стартовый Y указателя,
+    /// scroll на момент нажатия, флаг «был свайп»)
+    pub menu_drag: Option<(bool, f64, f64, bool)>,
 }
 
 impl App {
@@ -127,6 +139,8 @@ impl App {
             reset_confirm: false,
             weather: crate::common::WeatherState::new(),
             settings: Settings::load(),
+            menu_scroll_y: 0.0,
+            menu_drag: None,
             clouds: vec![
                 Cloud { x: 90.0, y: 78.0, speed: 4.0, scale: 1.0 },
                 Cloud { x: 300.0, y: 118.0, speed: 6.0, scale: 0.75 },
@@ -265,6 +279,16 @@ impl App {
                         go_menu = true;
                     }
                 }
+                Screen::OddOne(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
                 Screen::Menu => {}
             }
         }
@@ -290,6 +314,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Clock(app) => clock_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -299,6 +324,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Train(app) => train_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -308,6 +334,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Colors(app) => colors_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -317,6 +344,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Organs(app) => organs_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -326,6 +354,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Sorting(app) => sorting_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -335,6 +364,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Schedule(app) => schedule_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -344,6 +374,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Wardrobe(app) => wardrobe_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -353,6 +384,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Emotions(app) => emotions_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -362,6 +394,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Pecs(app) => pecs_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -371,6 +404,17 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::OddOne(app) => odd_one_out_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
             }
         }
@@ -399,6 +443,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Clock(app) => clock_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -408,6 +453,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Train(app) => train_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -417,6 +463,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Colors(app) => colors_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -426,6 +473,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Organs(app) => organs_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -435,6 +483,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Sorting(app) => sorting_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -444,6 +493,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Schedule(app) => schedule_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -453,6 +503,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Wardrobe(app) => wardrobe_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -462,6 +513,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Emotions(app) => emotions_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -471,6 +523,7 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Pecs(app) => pecs_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -480,6 +533,17 @@ impl App {
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::OddOne(app) => odd_one_out_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
                 }),
             }
         }
@@ -496,6 +560,10 @@ impl App {
             let screen_ref = &mut self.screen;
             match screen_ref {
                 Screen::Menu => {
+                    // Старт жеста прокрутки меню: запоминаем стартовый Y и
+                    // текущую прокрутку; тап (<8px) откроет игру, свайп —
+                    // прокрутит список (обрабатывается в on_pointer_move/up)
+                    self.menu_drag = Some((true, y, self.menu_scroll_y, false));
                     let ctx_ptr: *mut CanvasRenderingContext2d = &mut self.ctx;
                     let assets_ptr: *mut Assets = &mut self.assets;
                     let clouds_ptr: *mut Vec<Cloud> = &mut self.clouds;
@@ -509,7 +577,8 @@ impl App {
                             reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
                     settings: &mut self.settings,
-                        }, x, y);
+                    menu_scroll_y: self.menu_scroll_y,
+                        }, x, y, self.menu_scroll_y);
                     }
                     need_redraw = true; // сразу показать подтверждение сброса / новый экран
                 }
@@ -596,6 +665,15 @@ impl App {
                         self.draw();
                     }
                 }
+                Screen::OddOne(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
             }
         }
         if let Some(s) = new_screen {
@@ -607,7 +685,19 @@ impl App {
 
     fn on_pointer_move(&mut self, x: f64, y: f64) {
         match &mut self.screen {
-            Screen::Menu => {}
+            // Прокрутка меню перетаскиванием: порог 8px отделяет свайп от тапа
+            Screen::Menu => {
+                if let Some((_, start_y, start_scroll, was_swipe)) = self.menu_drag.as_mut() {
+                    let dy = y - *start_y;
+                    if dy.abs() > 8.0 {
+                        *was_swipe = true;
+                    }
+                    if *was_swipe {
+                        self.menu_scroll_y = (menu::max_scroll() + *start_scroll - dy).clamp(0.0, menu::max_scroll());
+                        self.draw();
+                    }
+                }
+            }
             Screen::Clock(app) => app.on_mouse_move(x, y),
             Screen::Train(app) => app.on_mouse_move(x, y),
             Screen::Colors(app) => app.on_mouse_move(x, y),
@@ -617,12 +707,21 @@ impl App {
             Screen::Wardrobe(app) => app.on_mouse_move(x, y),
             Screen::Emotions(app) => app.on_mouse_move(x, y),
             Screen::Pecs(app) => app.on_mouse_move(x, y),
+            Screen::OddOne(app) => app.on_mouse_move(x, y),
         }
     }
 
     fn on_pointer_up(&mut self) {
         match &mut self.screen {
-            Screen::Menu => {}
+            // Завершение жеста прокрутки меню: если был свайп — не открываем
+            // игру по отпусканию пальца (тап обрабатывается в on_pointer_down)
+            Screen::Menu => {
+                if let Some((_, _, _, was_swipe)) = self.menu_drag.take() {
+                    if was_swipe {
+                        self.draw();
+                    }
+                }
+            }
             Screen::Clock(app) => {
                 app.on_mouse_up();
                 if app.redraw_requested {
@@ -638,6 +737,7 @@ impl App {
             Screen::Wardrobe(app) => app.on_mouse_up(),
             Screen::Emotions(app) => app.on_mouse_up(),
             Screen::Pecs(app) => app.on_mouse_up(),
+            Screen::OddOne(app) => app.on_mouse_up(),
         }
     }
 }
@@ -724,10 +824,18 @@ fn pecs_tick(pecs_app: &mut pecs::PecsApp, shared: &mut SharedRef) {
     pecs_app.tick_with(shared);
 }
 
+fn odd_one_out_draw(app: &mut odd_one_out::OddOneOutApp, shared: &mut SharedRef) {
+    app.draw_with(shared);
+}
+
+fn odd_one_out_tick(app: &mut odd_one_out::OddOneOutApp, shared: &mut SharedRef) {
+    app.tick_with(shared);
+}
+
 // ---------- Модуль меню ----------
 mod menu {
     use super::*;
-    use crate::common::{round_rect, text_width, draw_star, draw_tactile_card, score_badge_rect};
+    use crate::common::{round_rect, text_width, draw_star, draw_tactile_card, score_badge_rect, draw_wrapped_text};
 
     /// Вид векторной иконки карточки игры в меню
     #[derive(Clone, Copy)]
@@ -742,17 +850,25 @@ mod menu {
         Emotion,
         /// «Карточки просьб» — речеваяbubble с точками (PECS)
         Speech,
+        /// «Что лишнее?» — лупа над знаком вопроса (поиск лишнего предмета)
+        OddOne,
     }
 
-    /// Прямоугольники карточек-игр в меню: симметричная матрица 3 колонки ×
-    /// 3 ряда (9 разделов). w=122, h=124, отступы 11px; ряды y=118/253/388 —
-    /// последний ряд заканчивается на 512, строго выше холмов травы.
-    /// Колонка/ряд: col*3+row.
+    /// Прямоугольники карточек-игр в меню: широкие карточки в 2 колонки
+    /// (10 разделов, по 5 в колонке). x=16/216, w=188, h=98, шаг Y=108,
+    /// старт y=114. Колонка/ряд: col*5+row. Список прокручивается
+    /// вертикально (menu_scroll_y), координаты хитбоксов учитывают прокрутку.
     fn card_rect(idx: usize) -> (f64, f64, f64, f64) {
-        let col = idx / 3;
-        let row = idx % 3;
-        let x = 16.0 + col as f64 * 133.0;
-        (x, 118.0 + row as f64 * 135.0, 122.0, 124.0)
+        let col = idx / 5;
+        let row = idx % 5;
+        let x = 16.0 + col as f64 * 200.0;
+        (x, 114.0 + row as f64 * 108.0, 188.0, 98.0)
+    }
+
+    /// Максимальная прокрутка списка карточек: нижний ряд (конец y=650 в
+    /// непрокрученном состоянии) поднимается выше холмов травы (~y=640).
+    pub fn max_scroll() -> f64 {
+        120.0
     }
 
     /// Кнопки-переключатели настроек в главном меню — строка под App Bar
@@ -804,11 +920,22 @@ mod menu {
         draw_reset_button(shared);
 
         // Строка настроек под App Bar: тактильные кнопки-переключатели
-        // «Тихий фон» и «Озвучка» (Блок A ROADMAP — сенсорный комфорт)
+        // «Тихий фон» и «Озвучка» (Блок A ROADMAP — сенсорный комфорт).
+        // Закреплены сверху поверх прокручиваемого списка карточек.
         draw_settings_toggles(shared);
 
-        // Сетка 3 колонки × 3 ряда: все 9 разделов помещаются на экране
-        // без скролла (строго выше холмов травы, конец последнего ряда 512)
+        // Список карточек: клипируется областью y=108..810 и смещается
+        // вертикальной прокруткой (menu_scroll_y). Шапка App Bar и строка
+        // настроек остаются закреплёнными сверху.
+        ctx.save();
+        let _ = ctx.begin_path();
+        ctx.rect(0.0, 108.0, CANVAS_W, CANVAS_H - 108.0);
+        ctx.clip();
+        let scroll = shared.menu_scroll_y;
+        let _ = ctx.translate(0.0, -scroll);
+
+        // Сетка 2 колонки × 5 рядов: широкие карточки 188×98 с горизонтальной
+        // компоновкой (иконка слева, текст справа)
         draw_card(ctx.clone(), card_rect(0), "#e8f5e9", "#2e7d32", CardIcon::Clock, "Мои часы", "Учим время");
         draw_card(ctx.clone(), card_rect(1), "#fff3e0", "#e65100", CardIcon::Train, "Паровозик", "Плюс и минус");
         draw_card(ctx.clone(), card_rect(2), "#fce4ec", "#c2185b", CardIcon::Palette, "Цвета", "Оттенки и смеси");
@@ -817,7 +944,13 @@ mod menu {
         draw_card(ctx.clone(), card_rect(5), "#e0f7fa", "#00838f", CardIcon::Schedule, "Расписание", "Сначала и потом");
         draw_card(ctx.clone(), card_rect(6), "#fffde7", "#f9a825", CardIcon::Weather, "Погода и вещи", "Одежда и рюкзак");
         draw_card(ctx.clone(), card_rect(7), "#f3e5f5", "#7b1fa2", CardIcon::Emotion, "Эмоции", "Чувства и помощь");
-        draw_card(ctx, card_rect(8), "#e8f5e9", "#00695c", CardIcon::Speech, "Карточки просьб", "Сказать что нужно");
+        draw_card(ctx.clone(), card_rect(8), "#e8f5e9", "#00695c", CardIcon::Speech, "Карточки просьб", "Сказать что нужно");
+        draw_card(ctx.clone(), card_rect(9), "#fff8e1", "#ef6c00", CardIcon::OddOne, "Что лишнее?", "Найди лишний предмет");
+
+        ctx.restore();
+
+        // Диагностика синтеза речи выводится ТОЛЬКО DOM-оверлеем #tts-status
+        // в docs/index.html (иначе строка дублируется: и в canvas, и в DOM)
 
         // Плашка «Точно сбросить?» — поверх карточек, чтобы их не перекрывала
         if *shared.reset_confirm {
@@ -826,16 +959,16 @@ mod menu {
     }
 
     /// Вид векторной иконки карточки (canvas-рисование, без эмодзи —
-    /// одинаково на iPhone, Android и ПК). Компактная: круг r=20 слева.
+    /// одинаково на iPhone, Android и ПК). Горизонтальная компоновка:
+    /// круг r=20 слева, заголовок и подзаголовок справа от иконки.
     fn draw_card(ctx: CanvasRenderingContext2d, rect: (f64, f64, f64, f64), bg: &str, accent: &str, icon: CardIcon, title: &str, subtitle: &str) {
         let (x, y, w, h) = rect;
         // Тактильная карточка без серой рамки: мягкий нижний бортик-тень
         draw_tactile_card(&ctx, x, y, w, h, 16.0, bg, "#b0bec5");
 
-        // Векторная иконка в круглой плашке: по центру сверху карточки
-        // (в узкой карточке w=122 текст размещается ПОД иконкой)
-        let icon_cx = x + w / 2.0;
-        let icon_cy = y + 38.0;
+        // Векторная иконка в круглой плашке слева по вертикали карточки
+        let icon_cx = x + 34.0;
+        let icon_cy = y + h / 2.0;
         ctx.begin_path();
         let _ = ctx.arc(icon_cx, icon_cy, 20.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str("#ffffff");
@@ -1030,18 +1163,37 @@ mod menu {
                     ctx.fill();
                 }
             }
+            CardIcon::OddOne => {
+                // «Что лишнее?»: лупа над знаком вопроса (векторная)
+                ctx.set_stroke_style_str("#ef6c00");
+                ctx.set_line_width(2.5);
+                // Линза
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 3.0, icon_cy - 3.0, 9.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                // Ручка лупы
+                ctx.begin_path();
+                ctx.move_to(icon_cx + 3.5, icon_cy + 3.5);
+                ctx.line_to(icon_cx + 10.0, icon_cy + 10.0);
+                ctx.stroke();
+                // Знак вопроса внутри линзы
+                ctx.set_font("bold 12px Arial");
+                let qw = text_width(&ctx, "?");
+                let _ = ctx.fill_text("?", icon_cx - 3.0 - qw / 2.0, icon_cy + 1.5);
+            }
         }
 
-        // Заголовок и подзаголовок: в узкой карточке (w=122) текст по центру
-        // ПОД иконкой (иконка сверху по центру)
+        // Заголовок и подзаголовок: справа от иконки (горизонтальная
+        // компоновка широкой карточки 188×98); длинные слова переносятся
+        // на две строки (умный перенос)
+        let text_x = x + 66.0;
+        let text_w = w - 78.0;
         ctx.set_fill_style_str(accent);
-        ctx.set_font("bold 13px Arial");
-        let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, x + (w - tw) / 2.0, y + h - 34.0);
+        ctx.set_font("bold 14px Arial");
+        draw_wrapped_text(&ctx, title, text_x + text_w / 2.0, y + h / 2.0 - 10.0, text_w, 15.0);
         ctx.set_font("11px Arial");
         ctx.set_fill_style_str("#546e7a");
-        let sw = text_width(&ctx, subtitle);
-        let _ = ctx.fill_text(subtitle, x + (w - sw) / 2.0, y + h - 16.0);
+        draw_wrapped_text(&ctx, subtitle, text_x + text_w / 2.0, y + h / 2.0 + 16.0, text_w, 13.0);
     }
 
     /// Живая погода (общая): солнце/облака/дождик/снег с плавной сменой состояний.
@@ -1276,7 +1428,10 @@ mod menu {
         // Меню статично (облака и пружина обновляются в App::tick)
     }
 
-    pub fn click(shared: &mut SharedRef, x: f64, y: f64) -> Option<Screen> {
+    pub fn click(shared: &mut SharedRef, x: f64, y: f64, scroll: f64) -> Option<Screen> {
+        // Закреплённые элементы (App Bar, настройки, плашка сброса) тестируются
+        // по экранным координатам; карточки списка — в координатах контента
+        // (экранная Y + прокрутка).
         // Подтверждение сброса: Да / Нет
         if *shared.reset_confirm {
             if point_in(x, y, reset_choice_rect(0)) {
@@ -1315,7 +1470,9 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(0)) {
+        // Хитбоксы карточек в координатах контента: экранная Y + прокрутка
+        let cy = y + scroll;
+        if point_in(x, cy, card_rect(0)) {
             let ctx = shared.ctx.clone();
             let mut rng = Rng((js_sys::Date::now() as u32).max(1));
             match clock::ClockApp::new(ctx, &mut rng) {
@@ -1324,7 +1481,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(1)) {
+        if point_in(x, cy, card_rect(1)) {
             let ctx = shared.ctx.clone();
             match train::TrainApp::new(ctx, shared.score.total) {
                 Ok(train_app) => return Some(Screen::Train(train_app)),
@@ -1332,7 +1489,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(2)) {
+        if point_in(x, cy, card_rect(2)) {
             let ctx = shared.ctx.clone();
             match colors::ColorsApp::new(ctx) {
                 Ok(colors_app) => return Some(Screen::Colors(colors_app)),
@@ -1340,7 +1497,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(3)) {
+        if point_in(x, cy, card_rect(3)) {
             let ctx = shared.ctx.clone();
             match organs::OrgansApp::new(ctx) {
                 Ok(organs_app) => return Some(Screen::Organs(organs_app)),
@@ -1348,7 +1505,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(4)) {
+        if point_in(x, cy, card_rect(4)) {
             let ctx = shared.ctx.clone();
             match sorting::SortingApp::new(ctx) {
                 Ok(sorting_app) => return Some(Screen::Sorting(sorting_app)),
@@ -1356,7 +1513,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(5)) {
+        if point_in(x, cy, card_rect(5)) {
             let ctx = shared.ctx.clone();
             match schedule::ScheduleApp::new(ctx) {
                 Ok(schedule_app) => return Some(Screen::Schedule(schedule_app)),
@@ -1364,7 +1521,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(6)) {
+        if point_in(x, cy, card_rect(6)) {
             let ctx = shared.ctx.clone();
             match wardrobe::WardrobeApp::new(ctx) {
                 Ok(wardrobe_app) => return Some(Screen::Wardrobe(wardrobe_app)),
@@ -1372,17 +1529,24 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_rect(7)) {
+        if point_in(x, cy, card_rect(7)) {
             let ctx = shared.ctx.clone();
             match emotions::EmotionsApp::new(ctx) {
                 Ok(emotions_app) => return Some(Screen::Emotions(emotions_app)),
                 Err(_) => {}
             }
         }
-        if point_in(x, y, card_rect(8)) {
+        if point_in(x, cy, card_rect(8)) {
             let ctx = shared.ctx.clone();
             match pecs::PecsApp::new(ctx) {
                 Ok(pecs_app) => return Some(Screen::Pecs(pecs_app)),
+                Err(_) => {}
+            }
+        }
+        if point_in(x, cy, card_rect(9)) {
+            let ctx = shared.ctx.clone();
+            match odd_one_out::OddOneOutApp::new(ctx) {
+                Ok(app) => return Some(Screen::OddOne(app)),
                 Err(_) => {}
             }
         }
@@ -1443,6 +1607,10 @@ pub fn debug_state() -> String {
                     out.push_str("screen=Pecs|");
                     out.push_str(&p.debug_info());
                 }
+                Screen::OddOne(o) => {
+                    out.push_str("screen=OddOne|");
+                    out.push_str(&o.debug_info());
+                }
             }
             out.push_str(&format!("|total={}", app.score.total));
             out.push_str(&format!("|ticks={}", app.tick_count));
@@ -1480,7 +1648,8 @@ impl ClockGame {
 
 /// Переключение раздела из JS (верхняя навигация в index.html):
 /// 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы,
-/// 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции.
+/// 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции,
+/// 8 = Карточки просьб, 9 = Что лишнее?.
 /// Возвращает true при успехе.
 #[wasm_bindgen]
 pub fn goto_section(idx: u32) -> bool {
@@ -1501,6 +1670,7 @@ pub fn goto_section(idx: u32) -> bool {
             6 => wardrobe::WardrobeApp::new(ctx).map(Screen::Wardrobe).ok(),
             7 => emotions::EmotionsApp::new(ctx).map(Screen::Emotions).ok(),
             8 => pecs::PecsApp::new(ctx).map(Screen::Pecs).ok(),
+            9 => odd_one_out::OddOneOutApp::new(ctx).map(Screen::OddOne).ok(),
             _ => None,
         };
         if let Some(s) = new_screen {
@@ -1583,7 +1753,10 @@ fn setup_mouse_events(canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
     }) as Box<dyn FnMut(PointerEvent)>);
 
     let on_down = Closure::wrap(Box::new(move |e: PointerEvent| {
-        let _ = canvas_for_down.set_pointer_capture(e.pointer_id());
+        // ВАЖНО: set_pointer_capture НЕ вызываем — на мобильных браузерах
+        // (Android Chrome / iOS Safari) захват указателя блокирует стандартные
+        // события click/touchend, а именно из них мобильный TTS получает
+        // доверенный жест активации для speechSynthesis.speak().
         if let Some((x, y)) = canvas_coords(&canvas_for_down, &e) {
             with_app(|app| app.on_pointer_down(x, y));
         }
@@ -1592,6 +1765,35 @@ fn setup_mouse_events(canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
     canvas.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref())?;
     canvas.add_event_listener_with_callback("pointermove", on_move.as_ref().unchecked_ref())?;
     canvas.add_event_listener_with_callback("pointerup", on_up.as_ref().unchecked_ref())?;
+
+    // Мобильная озвучка (iOS Safari / Android Chrome): speak() из pointerdown
+    // часто блокируется — на доверенных жестах touchend/click вызываем JS-
+    // разблокировщик и повтор последней отложенной фразы (__ttsRetry).
+    let on_tts_retry = Closure::wrap(Box::new(move |_e: web_sys::Event| {
+        if let Some(window) = web_sys::window() {
+            if let Ok(f) = js_sys::Reflect::get(&window, &js_sys::JsString::from("__ttsRetry")) {
+                if f.is_function() {
+                    let f: js_sys::Function = f.into();
+                    let _ = f.call0(&window);
+                }
+            }
+        }
+    }) as Box<dyn FnMut(web_sys::Event)>);
+    canvas.add_event_listener_with_callback("touchend", on_tts_retry.as_ref().unchecked_ref())?;
+    canvas.add_event_listener_with_callback("click", on_tts_retry.as_ref().unchecked_ref())?;
+
+    // Прокрутка меню колёсиком мыши (wheel): delta_y в пикселях прокрутки
+    let on_wheel = Closure::wrap(Box::new(move |e: web_sys::WheelEvent| {
+        let dy = e.delta_y();
+        with_app(|app| {
+            if matches!(app.screen, Screen::Menu) {
+                app.menu_scroll_y = (app.menu_scroll_y + dy).clamp(0.0, menu::max_scroll());
+                app.draw();
+            }
+        });
+    }) as Box<dyn FnMut(web_sys::WheelEvent)>);
+    canvas.add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref())?;
+
     let document = web_sys::window()
         .ok_or_else(|| JsValue::from_str("Нет окна"))?
         .document()
@@ -1601,6 +1803,8 @@ fn setup_mouse_events(canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
     on_down.forget();
     on_move.forget();
     on_up.forget();
+    on_tts_retry.forget();
+    on_wheel.forget();
     Ok(())
 }
 

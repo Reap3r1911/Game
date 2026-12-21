@@ -22,24 +22,24 @@
     <circle cx="164" cy="52" r="9" fill="#fdd7be" stroke="#e5b598" stroke-width="2.5"/>
     <!-- Голова: высокий лоб (мозг читается поверх причёски) -->
     <circle cx="120" cy="52" r="40" fill="#fdd7be" stroke="#e5b598" stroke-width="2.5"/>
-    <!-- Причёска: аккуратная коричневая с чёлкой, верхний край тоньше и выше —
-         лоб открытый, лицо (глаза, нос, улыбка) в нижней половине головы -->
-    <path fill="#8d6e63" stroke="#6d4c41" stroke-width="2" stroke-linejoin="round" d="M86,40 C86,24 101,13 120,13 C139,13 154,24 154,40 C154,45 152,48 149,48 C146,48 144,45 144,42 C144,33 134,26 120,26 C106,26 96,33 96,42 C96,45 94,48 91,48 C88,48 86,45 86,40 Z"/>
-    <!-- Брови -->
-    <path fill="none" stroke="#5d4037" stroke-width="2.5" stroke-linecap="round" d="M100,44 C104,41 110,41 114,44"/>
-    <path fill="none" stroke="#5d4037" stroke-width="2.5" stroke-linecap="round" d="M126,44 C130,41 136,41 140,44"/>
-    <!-- Добрые тёмные глазки -->
-    <circle cx="107" cy="54" r="4.5" fill="#3e2723"/>
-    <circle cx="133" cy="54" r="4.5" fill="#3e2723"/>
+    <!-- Причёска: аккуратная коричневая с чёлкой, верхний край чуть выше и тоньше —
+         лоб открытый, мозг внутри контура головы на лбу, лицо в нижней половине -->
+    <path fill="#8d6e63" stroke="#6d4c41" stroke-width="2" stroke-linejoin="round" d="M86,38 C86,22 101,11 120,11 C139,11 154,22 154,38 C154,43 152,46 149,46 C146,46 144,43 144,40 C144,31 134,24 120,24 C106,24 96,31 96,40 C96,43 94,46 91,46 C88,46 86,43 86,38 Z"/>
+    <!-- Брови (сдвинуты на 7px ниже) -->
+    <path fill="none" stroke="#5d4037" stroke-width="2.5" stroke-linecap="round" d="M100,51 C104,48 110,48 114,51"/>
+    <path fill="none" stroke="#5d4037" stroke-width="2.5" stroke-linecap="round" d="M126,51 C130,48 136,48 140,51"/>
+    <!-- Добрые тёмные глазки (сдвинуты на 7px ниже) -->
+    <circle cx="107" cy="61" r="4.5" fill="#3e2723"/>
+    <circle cx="133" cy="61" r="4.5" fill="#3e2723"/>
     <!-- Блики в глазках -->
-    <circle cx="108.5" cy="52.5" r="1.5" fill="#ffffff"/>
-    <circle cx="134.5" cy="52.5" r="1.5" fill="#ffffff"/>
-    <!-- Маленький носик -->
-    <path fill="none" stroke="#e5b598" stroke-width="2.5" stroke-linecap="round" d="M118,60 C120,63 122,63 124,60"/>
-    <!-- Спокойная улыбка -->
-    <path fill="none" stroke="#5d4037" stroke-width="2.5" stroke-linecap="round" d="M108,68 C114,74 126,74 132,68"/>
-    <!-- Румяные щёчки -->
-    <circle cx="96" cy="64" r="5" fill="#f8bbd0" opacity="0.55"/>
-    <circle cx="144" cy="64" r="5" fill="#f8bbd0" opacity="0.55"/>
+    <circle cx="108.5" cy="59.5" r="1.5" fill="#ffffff"/>
+    <circle cx="134.5" cy="59.5" r="1.5" fill="#ffffff"/>
+    <!-- Маленький носик (сдвинут на 7px ниже) -->
+    <path fill="none" stroke="#e5b598" stroke-width="2.5" stroke-linecap="round" d="M118,67 C120,70 122,70 124,67"/>
+    <!-- Спокойная улыбка (сдвинута на 7px ниже) -->
+    <path fill="none" stroke="#5d4037" stroke-width="2.5" stroke-linecap="round" d="M108,75 C114,81 126,81 132,75"/>
+    <!-- Румяные щёчки (сдвинуты на 7px ниже) -->
+    <circle cx="96" cy="71" r="5" fill="#f8bbd0" opacity="0.55"/>
+    <circle cx="144" cy="71" r="5" fill="#f8bbd0" opacity="0.55"/>
   </g>
 </svg>

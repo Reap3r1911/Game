@@ -11,6 +11,10 @@ mod clock;
 mod train;
 mod colors;
 mod organs;
+mod sorting;
+mod schedule;
+mod wardrobe;
+mod emotions;
 
 use common::{Assets, Cloud, Rng, Spring, CANVAS_H, CANVAS_W};
 
@@ -21,6 +25,10 @@ pub enum Screen {
     Train(train::TrainApp),
     Colors(colors::ColorsApp),
     Organs(organs::OrgansApp),
+    Sorting(sorting::SortingApp),
+    Schedule(schedule::ScheduleApp),
+    Wardrobe(wardrobe::WardrobeApp),
+    Emotions(emotions::EmotionsApp),
 }
 
 /// Общий счётчик звёзд (localStorage) — виден во всех экранах
@@ -113,9 +121,8 @@ impl App {
             reset_confirm: false,
             weather: crate::common::WeatherState::new(),
             clouds: vec![
-                Cloud { x: 60.0, y: 150.0, speed: 8.0, scale: 1.0 },
-                Cloud { x: 260.0, y: 95.0, speed: 5.0, scale: 0.7 },
-                Cloud { x: 380.0, y: 175.0, speed: 11.0, scale: 0.85 },
+                Cloud { x: 90.0, y: 78.0, speed: 4.0, scale: 1.0 },
+                Cloud { x: 300.0, y: 118.0, speed: 6.0, scale: 0.75 },
             ],
         })
     }
@@ -192,6 +199,46 @@ impl App {
                         go_menu = true;
                     }
                 }
+                Screen::Sorting(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
+                Screen::Schedule(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
+                Screen::Wardrobe(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
+                Screen::Emotions(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
                 Screen::Menu => {}
             }
         }
@@ -242,6 +289,38 @@ impl App {
                     weather: &mut self.weather,
                 }),
                 Screen::Organs(app) => organs_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Sorting(app) => sorting_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Schedule(app) => schedule_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Wardrobe(app) => wardrobe_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Emotions(app) => emotions_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -301,6 +380,38 @@ impl App {
                     weather: &mut self.weather,
                 }),
                 Screen::Organs(app) => organs_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Sorting(app) => sorting_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Schedule(app) => schedule_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Wardrobe(app) => wardrobe_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                }),
+                Screen::Emotions(app) => emotions_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -373,6 +484,42 @@ impl App {
                         self.draw();
                     }
                 }
+                Screen::Sorting(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
+                Screen::Schedule(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
+                Screen::Wardrobe(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
+                Screen::Emotions(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
             }
         }
         if let Some(s) = new_screen {
@@ -389,6 +536,10 @@ impl App {
             Screen::Train(app) => app.on_mouse_move(x, y),
             Screen::Colors(app) => app.on_mouse_move(x, y),
             Screen::Organs(app) => app.on_mouse_move(x, y),
+            Screen::Sorting(app) => app.on_mouse_move(x, y),
+            Screen::Schedule(app) => app.on_mouse_move(x, y),
+            Screen::Wardrobe(app) => app.on_mouse_move(x, y),
+            Screen::Emotions(app) => app.on_mouse_move(x, y),
         }
     }
 
@@ -405,6 +556,10 @@ impl App {
             Screen::Train(app) => app.on_mouse_up(),
             Screen::Colors(app) => app.on_mouse_up(),
             Screen::Organs(app) => app.on_mouse_up(),
+            Screen::Sorting(app) => app.on_mouse_up(),
+            Screen::Schedule(app) => app.on_mouse_up(),
+            Screen::Wardrobe(app) => app.on_mouse_up(),
+            Screen::Emotions(app) => app.on_mouse_up(),
         }
     }
 }
@@ -451,6 +606,38 @@ fn organs_tick(organs_app: &mut organs::OrgansApp, shared: &mut SharedRef) {
     organs_app.tick_with(shared);
 }
 
+fn sorting_draw(sorting_app: &mut sorting::SortingApp, shared: &mut SharedRef) {
+    sorting_app.draw_with(shared);
+}
+
+fn sorting_tick(sorting_app: &mut sorting::SortingApp, shared: &mut SharedRef) {
+    sorting_app.tick_with(shared);
+}
+
+fn schedule_draw(schedule_app: &mut schedule::ScheduleApp, shared: &mut SharedRef) {
+    schedule_app.draw_with(shared);
+}
+
+fn schedule_tick(schedule_app: &mut schedule::ScheduleApp, shared: &mut SharedRef) {
+    schedule_app.tick_with(shared);
+}
+
+fn wardrobe_draw(wardrobe_app: &mut wardrobe::WardrobeApp, shared: &mut SharedRef) {
+    wardrobe_app.draw_with(shared);
+}
+
+fn wardrobe_tick(wardrobe_app: &mut wardrobe::WardrobeApp, shared: &mut SharedRef) {
+    wardrobe_app.tick_with(shared);
+}
+
+fn emotions_draw(emotions_app: &mut emotions::EmotionsApp, shared: &mut SharedRef) {
+    emotions_app.draw_with(shared);
+}
+
+fn emotions_tick(emotions_app: &mut emotions::EmotionsApp, shared: &mut SharedRef) {
+    emotions_app.tick_with(shared);
+}
+
 // ---------- Модуль меню ----------
 mod menu {
     use super::*;
@@ -463,12 +650,20 @@ mod menu {
         Train,
         Palette,
         Heart,
+        Sorting,
+        Schedule,
+        Weather,
+        Emotion,
     }
 
-    /// Прямоугольники карточек-игр в меню: 4 широкие горизонтальные плашки
-    /// на единой сетке (x=16, w=388, h=92) с отступами 16px по краям
-    fn card_clock() -> (f64, f64, f64, f64) {
-        (16.0, 160.0, 388.0, 92.0)
+    /// Прямоугольники карточек-игр в меню: сетка 2 колонки × 4 ряда
+    /// (x=16/216, w=188, h=98; ряды y=152/262/372/482 — последний ряд
+    /// заканчивается на 580, выше линии травы 620). Колонка/ряд: col*2+row.
+    fn card_rect(idx: usize) -> (f64, f64, f64, f64) {
+        let col = idx / 4;
+        let row = idx % 4;
+        let x = if col == 0 { 16.0 } else { 216.0 };
+        (x, 152.0 + row as f64 * 110.0, 188.0, 98.0)
     }
 
     /// Кнопка «Сбросить счёт» в единой верхней панели App Bar (слева от бейджа ⭐,
@@ -485,29 +680,16 @@ mod menu {
         }
     }
 
-    fn card_train() -> (f64, f64, f64, f64) {
-        (16.0, 266.0, 388.0, 92.0)
-    }
-
-    /// Карточка «Цвета»
-    fn card_colors() -> (f64, f64, f64, f64) {
-        (16.0, 372.0, 388.0, 92.0)
-    }
-
-    /// Карточка «Органы человека»
-    fn card_organs() -> (f64, f64, f64, f64) {
-        (16.0, 478.0, 388.0, 92.0)
-    }
-
     pub fn draw(shared: &mut SharedRef) {
         let ctx = shared.ctx.clone();
-        // Небо и лужайка — общий стиль
-        ctx.set_fill_style_str("#dbeefe");
+        // Небо — динамический цвет по текущей погоде (мягкие пастельные тона)
+        ctx.set_fill_style_str(crate::common::sky_color(shared.weather.current));
         ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
-        ctx.set_fill_style_str("#a5d6a7");
-        ctx.fill_rect(0.0, 620.0, CANVAS_W, CANVAS_H - 620.0);
+        // Мягкий двухслойный холм травы внизу
+        crate::common::draw_grass_hills(&ctx);
 
-        // Живая погода + облака (общая отрисовка неба для всех разделов)
+        // Живая погода + облака (в меню — только 2 разноразмерных полупрозрачных
+        // облака на разной высоте, медленно плывут; без визуального шума)
         draw_clouds(shared);
 
         // Заголовок в единой верхней панели App Bar (y=16..60), выровнен
@@ -522,12 +704,15 @@ mod menu {
         // Кнопка сброса счёта (плашка подтверждения рисуется поверх карточек в конце)
         draw_reset_button(shared);
 
-        // Сетка из 4 широких горизонтальных плашек в столбик — все игры
-        // помещаются на экране без скролла, текст гарантированно внутри
-        draw_card(ctx.clone(), card_clock(), "#e8f5e9", "#2e7d32", CardIcon::Clock, "Мои часы", "Научись читать время");
-        draw_card(ctx.clone(), card_train(), "#fff3e0", "#e65100", CardIcon::Train, "Весёлый паровозик", "Учись считать: плюс и минус");
-        draw_card(ctx.clone(), card_colors(), "#fce4ec", "#c2185b", CardIcon::Palette, "Цвета", "Изучай цвета и оттенки");
-        draw_card(ctx, card_organs(), "#e3f2fd", "#1565c0", CardIcon::Heart, "Органы человека", "Узнай, как устроено тело");
+        // Сетка 2 колонки × 4 ряда: все игры помещаются на экране без скролла
+        draw_card(ctx.clone(), card_rect(0), "#e8f5e9", "#2e7d32", CardIcon::Clock, "Мои часы", "Учим время");
+        draw_card(ctx.clone(), card_rect(1), "#fff3e0", "#e65100", CardIcon::Train, "Паровозик", "Плюс и минус");
+        draw_card(ctx.clone(), card_rect(2), "#fce4ec", "#c2185b", CardIcon::Palette, "Цвета", "Оттенки и смеси");
+        draw_card(ctx.clone(), card_rect(3), "#e3f2fd", "#1565c0", CardIcon::Heart, "Органы тела", "Как мы устроены");
+        draw_card(ctx.clone(), card_rect(4), "#ede7f6", "#5e35b1", CardIcon::Sorting, "Сортировка", "По корзинам");
+        draw_card(ctx.clone(), card_rect(5), "#e0f7fa", "#00838f", CardIcon::Schedule, "Расписание", "Сначала и потом");
+        draw_card(ctx.clone(), card_rect(6), "#fffde7", "#f9a825", CardIcon::Weather, "Погода и вещи", "Одежда и рюкзак");
+        draw_card(ctx, card_rect(7), "#f3e5f5", "#7b1fa2", CardIcon::Emotion, "Эмоции", "Чувства и помощь");
 
         // Плашка «Точно сбросить?» — поверх карточек, чтобы их не перекрывала
         if *shared.reset_confirm {
@@ -536,81 +721,81 @@ mod menu {
     }
 
     /// Вид векторной иконки карточки (canvas-рисование, без эмодзи —
-    /// одинаково на iPhone, Android и ПК)
+    /// одинаково на iPhone, Android и ПК). Компактная: круг r=20 слева.
     fn draw_card(ctx: CanvasRenderingContext2d, rect: (f64, f64, f64, f64), bg: &str, accent: &str, icon: CardIcon, title: &str, subtitle: &str) {
         let (x, y, w, h) = rect;
         // Тактильная карточка без серой рамки: мягкий нижний бортик-тень
-        draw_tactile_card(&ctx, x, y, w, h, 18.0, bg, "#b0bec5");
+        draw_tactile_card(&ctx, x, y, w, h, 16.0, bg, "#b0bec5");
 
-        // Векторная иконка слева в круглой плашке
-        let icon_cx = x + 48.0;
+        // Векторная иконка слева в круглой плашке (компактная, r=20)
+        let icon_cx = x + 34.0;
         let icon_cy = y + h / 2.0;
         ctx.begin_path();
-        let _ = ctx.arc(icon_cx, icon_cy, 30.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.arc(icon_cx, icon_cy, 20.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str("#ffffff");
         ctx.fill();
         ctx.set_stroke_style_str(accent);
-        ctx.set_line_width(2.5);
+        ctx.set_line_width(2.0);
         ctx.stroke();
         match icon {
             CardIcon::Clock => {
                 // Часы: циферблат со стрелками
                 ctx.set_stroke_style_str("#2e7d32");
-                ctx.set_line_width(2.5);
+                ctx.set_line_width(2.0);
                 ctx.begin_path();
-                let _ = ctx.arc(icon_cx, icon_cy, 18.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(icon_cx, icon_cy, 12.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
                 ctx.begin_path();
                 ctx.move_to(icon_cx, icon_cy);
-                ctx.line_to(icon_cx, icon_cy - 12.0);
+                ctx.line_to(icon_cx, icon_cy - 8.0);
                 ctx.stroke();
                 ctx.begin_path();
                 ctx.move_to(icon_cx, icon_cy);
-                ctx.line_to(icon_cx + 9.0, icon_cy + 4.0);
+                ctx.line_to(icon_cx + 6.0, icon_cy + 3.0);
                 ctx.stroke();
             }
             CardIcon::Train => {
                 // Паровозик: корпус, кабина, колёса, дым
                 ctx.set_fill_style_str("#e65100");
                 ctx.begin_path();
-                round_rect(&ctx, icon_cx - 20.0, icon_cy - 4.0, 30.0, 14.0, 3.0);
+                round_rect(&ctx, icon_cx - 13.0, icon_cy - 2.0, 20.0, 9.0, 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                round_rect(&ctx, icon_cx + 4.0, icon_cy - 12.0, 14.0, 22.0, 3.0);
+                round_rect(&ctx, icon_cx + 3.0, icon_cy - 8.0, 9.0, 15.0, 2.0);
                 ctx.fill();
                 ctx.set_fill_style_str("#4e342e");
                 ctx.begin_path();
-                let _ = ctx.arc(icon_cx - 12.0, icon_cy + 12.0, 5.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(icon_cx - 8.0, icon_cy + 8.0, 3.5, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                let _ = ctx.arc(icon_cx + 8.0, icon_cy + 12.0, 5.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(icon_cx + 5.0, icon_cy + 8.0, 3.5, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 // Дым
                 ctx.set_fill_style_str("#90a4ae");
                 ctx.begin_path();
-                let _ = ctx.arc(icon_cx - 14.0, icon_cy - 12.0, 4.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(icon_cx - 9.0, icon_cy - 8.0, 3.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                let _ = ctx.arc(icon_cx - 8.0, icon_cy - 17.0, 3.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(icon_cx - 5.0, icon_cy - 11.0, 2.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
             }
             CardIcon::Palette => {
                 // Палитра: круг с цветными точками
                 ctx.set_stroke_style_str("#c2185b");
-                ctx.set_line_width(2.5);
+                ctx.set_line_width(2.0);
                 ctx.begin_path();
-                let _ = ctx.arc(icon_cx, icon_cy, 18.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(icon_cx, icon_cy, 12.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
                 let dots: [(&str, f64, f64); 4] = [
-                    ("#e53935", -7.0, -6.0),
-                    ("#1e88e5", 7.0, -6.0),
-                    ("#fdd835", -7.0, 7.0),
-                    ("#43a047", 7.0, 7.0),
+                    ("#e53935", -5.0, -4.0),
+                    ("#1e88e5", 5.0, -4.0),
+                    ("#fdd835", -5.0, 5.0),
+                    ("#43a047", 5.0, 5.0),
                 ];
                 for (color, dx, dy) in dots.iter() {
                     ctx.set_fill_style_str(color);
                     ctx.begin_path();
-                    let _ = ctx.arc(icon_cx + *dx, icon_cy + *dy, 5.0, 0.0, std::f64::consts::PI * 2.0);
+                    let _ = ctx.arc(icon_cx + *dx, icon_cy + *dy, 3.5, 0.0, std::f64::consts::PI * 2.0);
                     ctx.fill();
                 }
             }
@@ -618,32 +803,118 @@ mod menu {
                 // Красное сердце (векторное, без эмодзи 🫀)
                 ctx.set_fill_style_str("#c62828");
                 let hx = icon_cx;
-                let hy = icon_cy - 2.0;
+                let hy = icon_cy - 1.0;
                 ctx.begin_path();
-                let _ = ctx.arc(hx - 6.0, hy - 3.0, 7.5, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(hx - 4.0, hy - 2.0, 5.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                let _ = ctx.arc(hx + 6.0, hy - 3.0, 7.5, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(hx + 4.0, hy - 2.0, 5.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.begin_path();
-                ctx.move_to(hx - 13.0, hy - 0.5);
-                ctx.line_to(hx, hy + 13.0);
-                ctx.line_to(hx + 13.0, hy - 0.5);
+                ctx.move_to(hx - 8.5, hy - 0.5);
+                ctx.line_to(hx, hy + 9.0);
+                ctx.line_to(hx + 8.5, hy - 0.5);
                 ctx.close_path();
                 ctx.fill();
+            }
+            CardIcon::Sorting => {
+                // Две корзины: предмет перекладывается из левой в правую
+                ctx.set_stroke_style_str("#5e35b1");
+                ctx.set_line_width(2.0);
+                // Левая (исходная) корзина — контур
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx - 13.0, icon_cy - 2.0, 11.0, 11.0, 2.0);
+                ctx.stroke();
+                // Правая (целевая) корзина — залитая
+                ctx.set_fill_style_str("#5e35b1");
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx + 2.0, icon_cy - 2.0, 11.0, 11.0, 2.0);
+                ctx.fill();
+                // Предмет-шарик над левой корзиной
+                ctx.set_fill_style_str("#ffb300");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 7.5, icon_cy - 8.0, 3.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+            }
+            CardIcon::Schedule => {
+                // Расписание: календарь с галочкой
+                ctx.set_stroke_style_str("#00838f");
+                ctx.set_line_width(2.0);
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx - 11.0, icon_cy - 9.0, 22.0, 19.0, 3.0);
+                ctx.stroke();
+                // Линия-заголовок календаря
+                ctx.begin_path();
+                ctx.move_to(icon_cx - 11.0, icon_cy - 3.0);
+                ctx.line_to(icon_cx + 11.0, icon_cy - 3.0);
+                ctx.stroke();
+                // Галочка внутри
+                ctx.set_stroke_style_str("#43a047");
+                ctx.set_line_width(2.5);
+                ctx.begin_path();
+                ctx.move_to(icon_cx - 5.0, icon_cy + 3.0);
+                ctx.line_to(icon_cx - 1.0, icon_cy + 7.0);
+                ctx.line_to(icon_cx + 6.0, icon_cy - 1.0);
+                ctx.stroke();
+            }
+            CardIcon::Weather => {
+                // Погода и вещи: солнце + облако
+                ctx.set_fill_style_str("#fdd835");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 4.0, icon_cy - 5.0, 6.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Лучики
+                ctx.set_stroke_style_str("#fdd835");
+                ctx.set_line_width(1.5);
+                for i in 0..8 {
+                    let a = i as f64 * std::f64::consts::PI / 4.0;
+                    ctx.begin_path();
+                    ctx.move_to(icon_cx - 4.0 + a.cos() * 7.5, icon_cy - 5.0 + a.sin() * 7.5);
+                    ctx.line_to(icon_cx - 4.0 + a.cos() * 10.0, icon_cy - 5.0 + a.sin() * 10.0);
+                    ctx.stroke();
+                }
+                // Облако снизу
+                ctx.set_fill_style_str("#90caf9");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx + 2.0, icon_cy + 5.0, 6.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx + 8.0, icon_cy + 6.0, 4.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+            }
+            CardIcon::Emotion => {
+                // Эмоция: улыбающееся лицо (векторное)
+                ctx.set_fill_style_str("#ffb300");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx, icon_cy, 12.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Глазки
+                ctx.set_fill_style_str("#5d4037");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 4.5, icon_cy - 3.0, 1.8, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx + 4.5, icon_cy - 3.0, 1.8, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Улыбка
+                ctx.set_stroke_style_str("#5d4037");
+                ctx.set_line_width(2.0);
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx, icon_cy + 1.0, 6.0, 0.3, std::f64::consts::PI - 0.3);
+                ctx.stroke();
             }
         }
 
         // Заголовок и подзаголовок (текст справа от иконки, гарантированно внутри)
         ctx.set_fill_style_str(accent);
-        ctx.set_font("bold 20px Arial");
-        let _ = ctx.fill_text(title, x + 92.0, y + h / 2.0 - 6.0);
-        ctx.set_font("14px Arial");
+        ctx.set_font("bold 16px Arial");
+        let _ = ctx.fill_text(title, x + 62.0, y + h / 2.0 - 4.0);
+        ctx.set_font("12px Arial");
         ctx.set_fill_style_str("#546e7a");
-        let _ = ctx.fill_text(subtitle, x + 92.0, y + h / 2.0 + 18.0);
+        let _ = ctx.fill_text(subtitle, x + 62.0, y + h / 2.0 + 16.0);
     }
 
-    /// Живая погода (общая): солнце/облака/дождик с плавной сменой состояний.
+    /// Живая погода (общая): солнце/облака/дождик/снег с плавной сменой состояний.
     /// Вызывается из draw_clouds и menu::draw — живое небо работает во всех
     /// разделах игры (кроме ночного режима в «Покрутить», где небо своё).
     fn draw_weather(shared: &mut SharedRef) {
@@ -695,10 +966,10 @@ mod menu {
                 // Солнце мягко прячется — просто не рисуем (облака рисуются ниже)
             }
             crate::common::Weather::Rainy => {
-                // Тихий дождик: спокойные полупрозрачные капли падают на траву
+                // Тихий дождик: редкие тонкие диагональные штрихи падают на траву
                 ctx.save();
-                ctx.set_global_alpha(0.5 * t);
-                ctx.set_stroke_style_str("rgba(100, 181, 246, 0.5)");
+                ctx.set_global_alpha(0.25 * t);
+                ctx.set_stroke_style_str("rgba(100, 149, 237, 0.25)");
                 ctx.set_line_width(2.0);
                 ctx.set_line_cap("round".into());
                 // Капли: детерминированные позиции + плавное падение по времени
@@ -714,13 +985,34 @@ mod menu {
                 }
                 ctx.restore();
             }
+            crate::common::Weather::Snowy => {
+                // Нежный снег: редкие мягко падающие снежинки (полупрозрачные круги)
+                ctx.save();
+                ctx.set_global_alpha(0.75 * t);
+                ctx.set_fill_style_str("rgba(255, 255, 255, 0.75)");
+                for i in 0..16 {
+                    let seed_x = 24.0 + (i as f64 * 53.0) % 372.0;
+                    let phase = (now * 0.35 + i as f64 * 0.41) % 1.0;
+                    let flake_y = 110.0 + phase * 500.0;
+                    // Лёгкое покачивание в стороны — очень плавно
+                    let sway = (now * 0.8 + i as f64) % std::f64::consts::PI;
+                    let flake_x = seed_x + sway.sin() * 6.0;
+                    let r = 2.5 + (i as f64 * 7.0) % 3.0;
+                    ctx.begin_path();
+                    let _ = ctx.arc(flake_x, flake_y, r, 0.0, std::f64::consts::PI * 2.0);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
         }
     }
 
-    /// Облака (общие): рисуются на всех экранах вместе с живой погодой
+    /// Облака (общие): рисуются на всех экранах вместе с живой погодой.
+    /// В меню — только 2 разноразмерных мягких полупрозрачных облака
+    /// (rgba(255,255,255,0.55)) на разной высоте, медленно плывут.
     pub fn draw_clouds(shared: &mut SharedRef) {
         let ctx = shared.ctx.clone();
-        // Живая погода (солнце/дождик) рисуется под облаками
+        // Живая погода (солнце/дождик/снег) рисуется под облаками
         draw_weather(shared);
         for cloud in shared.clouds.iter() {
             let s = cloud.scale;
@@ -735,7 +1027,7 @@ mod menu {
             let fill = if shared.weather.current == crate::common::Weather::Rainy {
                 "rgba(207, 216, 220, 0.9)"
             } else {
-                "rgba(255,255,255,0.85)"
+                "rgba(255,255,255,0.55)"
             };
             ctx.set_fill_style_str(fill);
             for (dx, dy, r) in circles.iter() {
@@ -849,7 +1141,7 @@ mod menu {
             *shared.reset_confirm = true;
             return None;
         }
-        if point_in(x, y, card_clock()) {
+        if point_in(x, y, card_rect(0)) {
             let ctx = shared.ctx.clone();
             let mut rng = Rng((js_sys::Date::now() as u32).max(1));
             match clock::ClockApp::new(ctx, &mut rng) {
@@ -858,7 +1150,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_train()) {
+        if point_in(x, y, card_rect(1)) {
             let ctx = shared.ctx.clone();
             match train::TrainApp::new(ctx, shared.score.total) {
                 Ok(train_app) => return Some(Screen::Train(train_app)),
@@ -866,7 +1158,7 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_colors()) {
+        if point_in(x, y, card_rect(2)) {
             let ctx = shared.ctx.clone();
             match colors::ColorsApp::new(ctx) {
                 Ok(colors_app) => return Some(Screen::Colors(colors_app)),
@@ -874,10 +1166,42 @@ mod menu {
             }
             return None;
         }
-        if point_in(x, y, card_organs()) {
+        if point_in(x, y, card_rect(3)) {
             let ctx = shared.ctx.clone();
             match organs::OrgansApp::new(ctx) {
                 Ok(organs_app) => return Some(Screen::Organs(organs_app)),
+                Err(_) => {}
+            }
+            return None;
+        }
+        if point_in(x, y, card_rect(4)) {
+            let ctx = shared.ctx.clone();
+            match sorting::SortingApp::new(ctx) {
+                Ok(sorting_app) => return Some(Screen::Sorting(sorting_app)),
+                Err(_) => {}
+            }
+            return None;
+        }
+        if point_in(x, y, card_rect(5)) {
+            let ctx = shared.ctx.clone();
+            match schedule::ScheduleApp::new(ctx) {
+                Ok(schedule_app) => return Some(Screen::Schedule(schedule_app)),
+                Err(_) => {}
+            }
+            return None;
+        }
+        if point_in(x, y, card_rect(6)) {
+            let ctx = shared.ctx.clone();
+            match wardrobe::WardrobeApp::new(ctx) {
+                Ok(wardrobe_app) => return Some(Screen::Wardrobe(wardrobe_app)),
+                Err(_) => {}
+            }
+            return None;
+        }
+        if point_in(x, y, card_rect(7)) {
+            let ctx = shared.ctx.clone();
+            match emotions::EmotionsApp::new(ctx) {
+                Ok(emotions_app) => return Some(Screen::Emotions(emotions_app)),
                 Err(_) => {}
             }
         }
@@ -918,6 +1242,22 @@ pub fn debug_state() -> String {
                     out.push_str("screen=Organs|");
                     out.push_str(&o.debug_info());
                 }
+                Screen::Sorting(s) => {
+                    out.push_str("screen=Sorting|");
+                    out.push_str(&s.debug_info());
+                }
+                Screen::Schedule(sc) => {
+                    out.push_str("screen=Schedule|");
+                    out.push_str(&sc.debug_info());
+                }
+                Screen::Wardrobe(w) => {
+                    out.push_str("screen=Wardrobe|");
+                    out.push_str(&w.debug_info());
+                }
+                Screen::Emotions(e) => {
+                    out.push_str("screen=Emotions|");
+                    out.push_str(&e.debug_info());
+                }
             }
             out.push_str(&format!("|total={}", app.score.total));
             out.push_str(&format!("|ticks={}", app.tick_count));
@@ -954,7 +1294,8 @@ impl ClockGame {
 }
 
 /// Переключение раздела из JS (верхняя навигация в index.html):
-/// 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы.
+/// 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы,
+/// 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции.
 /// Возвращает true при успехе.
 #[wasm_bindgen]
 pub fn goto_section(idx: u32) -> bool {
@@ -970,6 +1311,10 @@ pub fn goto_section(idx: u32) -> bool {
                 .ok(),
             2 => colors::ColorsApp::new(ctx).map(Screen::Colors).ok(),
             3 => organs::OrgansApp::new(ctx).map(Screen::Organs).ok(),
+            4 => sorting::SortingApp::new(ctx).map(Screen::Sorting).ok(),
+            5 => schedule::ScheduleApp::new(ctx).map(Screen::Schedule).ok(),
+            6 => wardrobe::WardrobeApp::new(ctx).map(Screen::Wardrobe).ok(),
+            7 => emotions::EmotionsApp::new(ctx).map(Screen::Emotions).ok(),
             _ => None,
         };
         if let Some(s) = new_screen {

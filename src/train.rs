@@ -68,6 +68,9 @@ pub struct TrainApp {
     pub menu_requested: bool,
     pub score_bump_requested: bool,
 
+    /// Открыто ли модальное окно подсказки «Как играть?»
+    show_help: bool,
+
     /// Время предыдущего кадра (для dt)
     last_frame_ms: f64,
     /// Локальный ГПСЧ для генерации примеров (устойчив к повторам)
@@ -169,6 +172,7 @@ impl TrainApp {
             msg_until: None,
             menu_requested: false,
             score_bump_requested: false,
+            show_help: false,
             last_frame_ms: js_sys::Date::now(),
             rng: Rng((js_sys::Date::now() as u32) ^ 0x5eed),
             // Уровень «до 10» включается при общем счёте >= 10 звёзд
@@ -292,6 +296,19 @@ impl TrainApp {
     // ---------- Логика ----------
 
     pub fn on_mouse_down(&mut self, x: f64, y: f64) {
+        // Модальное окно подсказки открыто — любое нажатие закрывает его
+        if self.show_help {
+            self.show_help = false;
+            return;
+        }
+
+        // Кнопка «?» — открыть подсказку
+        let (hbx, hby, hbw, hbh) = help_button_rect();
+        if point_in_rect(x, y, hbx, hby, hbw, hbh) {
+            self.show_help = true;
+            return;
+        }
+
         // Кнопка «Меню»
         let (mbx, mby, mbw, mbh) = menu_button_rect();
         if point_in_rect(x, y, mbx, mby, mbw, mbh) {
@@ -528,11 +545,10 @@ impl TrainApp {
     pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
         let ctx = self.ctx.clone();
 
-        // Небо и лужайка — общий стиль
-        ctx.set_fill_style_str("#dbeefe");
+        // Небо — динамический цвет по погоде; земля — мягкие двухслойные холмы
+        ctx.set_fill_style_str(crate::common::sky_color(shared.weather.current));
         ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
-        ctx.set_fill_style_str("#a5d6a7");
-        ctx.fill_rect(0.0, 620.0, CANVAS_W, CANVAS_H - 620.0);
+        crate::common::draw_grass_hills(&ctx);
 
         // Облака
         crate::menu::draw_clouds(shared);
@@ -576,6 +592,18 @@ impl TrainApp {
 
         // Бейдж общего счёта звёзд
         crate::menu::draw_score_badge(shared);
+
+        // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
+        draw_help_button(&ctx);
+
+        // Модальное окно подсказки — поверх всех элементов экрана
+        if self.show_help {
+            draw_help_modal(
+                &ctx,
+                "Как играть?",
+                "Считай вместе с весёлым паровозиком! Посмотри на табло: сколько зверьков в вагоне и сколько пришло. Нажимай на кнопку с правильным ответом. Кнопка «?» напомнит правила в любой момент.",
+            );
+        }
     }
 
     /// Верхний UI: кнопка «🏠», сегментированный переключатель режимов,
@@ -592,9 +620,10 @@ impl TrainApp {
         let tw = text_width(&ctx, label);
         let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
 
-        // Заголовок раздела в единой верхней панели App Bar (по центру)
+        // Заголовок раздела в единой верхней панели App Bar (по центру).
+        // 18px — чтобы длинный заголовок не касался кнопки «?» слева и бейджа звёзд справа
         ctx.set_fill_style_str("#263238");
-        ctx.set_font("bold 21px Arial");
+        ctx.set_font("bold 18px Arial");
         let title = "Весёлый паровозик";
         let tw = text_width(&ctx, title);
         let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);

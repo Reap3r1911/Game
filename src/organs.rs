@@ -103,6 +103,9 @@ pub struct OrgansApp {
     pub score_bump_requested: bool,
     pub menu_requested: bool,
     pub goto_section: Option<usize>,
+
+    /// Открыто ли модальное окно подсказки «Как играть?»
+    show_help: bool,
 }
 
 impl OrgansApp {
@@ -133,6 +136,7 @@ impl OrgansApp {
             score_bump_requested: false,
             menu_requested: false,
             goto_section: None,
+            show_help: false,
         };
         app.new_round();
         Ok(app)
@@ -214,7 +218,9 @@ impl OrgansApp {
 
     pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
         let ctx = self.ctx.clone();
-        ctx.set_fill_style_str("#dbeefe");
+        // Небо — динамический цвет по погоде; линию травы y=648 и тень под
+        // ногами персонажа не трогаем (заземление силуэта)
+        ctx.set_fill_style_str(crate::common::sky_color(shared.weather.current));
         ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
         ctx.set_fill_style_str("#a5d6a7");
         ctx.fill_rect(0.0, 648.0, CANVAS_W, CANVAS_H - 648.0);
@@ -234,6 +240,18 @@ impl OrgansApp {
 
         self.draw_menu_button();
         crate::menu::draw_score_badge(shared);
+
+        // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
+        draw_help_button(&ctx);
+
+        // Модальное окно подсказки — поверх всех элементов экрана
+        if self.show_help {
+            draw_help_modal(
+                &ctx,
+                "Как играть?",
+                "Перетаскивай карточки с органами на нужные места человечка или нажимай на них. Отвечай спокойно — если ошибёшься, правильный орган подсветится сам. Кнопка «?» напомнит правила.",
+            );
+        }
     }
 
     fn draw_menu_button(&mut self) {
@@ -252,8 +270,9 @@ impl OrgansApp {
         let ctx = self.ctx.clone();
         // Заголовок в единой верхней панели App Bar (y=16..60): по центру экрана,
         // между кнопкой «🏠» слева и бейджем звёзд справа.
+        // 18px — чтобы длинный заголовок не касался кнопки «?» слева.
         ctx.set_fill_style_str("#263238");
-        ctx.set_font("bold 21px Arial");
+        ctx.set_font("bold 18px Arial");
         let title = "Органы человека";
         let tw = text_width(&ctx, title);
         let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
@@ -701,6 +720,19 @@ impl OrgansApp {
     // ---------- Логика ----------
 
     pub fn on_mouse_down(&mut self, x: f64, y: f64) {
+        // Модальное окно подсказки открыто — любое нажатие закрывает его
+        if self.show_help {
+            self.show_help = false;
+            return;
+        }
+
+        // Кнопка «?» — открыть подсказку
+        let (hbx, hby, hbw, hbh) = help_button_rect();
+        if point_in_rect(x, y, hbx, hby, hbw, hbh) {
+            self.show_help = true;
+            return;
+        }
+
         // Кнопка «Меню»
         let (mbx, mby, mbw, mbh) = menu_button_rect();
         if point_in_rect(x, y, mbx, mby, mbw, mbh) {

@@ -39,10 +39,10 @@ impl Difficulty {
     /// Короткая подпись для кнопки-переключателя
     fn label(&self) -> &'static str {
         match self {
-            Difficulty::OnTheHour => ":00",
-            Difficulty::Halves => ":30",
-            Difficulty::Quarters => "1/4",
-            Difficulty::FiveMin => "5 мин",
+            Difficulty::OnTheHour => "Шаг: 1 час",
+            Difficulty::Halves => "Шаг: 30 мин",
+            Difficulty::Quarters => "Шаг: 15 мин",
+            Difficulty::FiveMin => "Шаг: 5 мин",
         }
     }
 
@@ -136,6 +136,9 @@ pub struct ClockApp {
     /// Запрос перерисовки после события (обрабатывает внешний App)
     pub redraw_requested: bool,
 
+    /// Открыто ли модальное окно подсказки «Как играть?»
+    show_help: bool,
+
     /// Время предыдущего кадра (для dt)
     last_frame_ms: f64,
 }
@@ -185,6 +188,7 @@ impl ClockApp {
             score_bump_requested: false,
             menu_requested: false,
             redraw_requested: false,
+            show_help: false,
             last_frame_ms: js_sys::Date::now(),
         };
         app.new_target();
@@ -333,6 +337,17 @@ impl ClockApp {
     pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
         // Кнопка «Меню» рисуется поверх — в самом конце
         self.draw_inner(shared);
+        // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
+        let ctx = self.ctx.clone();
+        draw_help_button(&ctx);
+        // Модальное окно подсказки — поверх всего
+        if self.show_help {
+            draw_help_modal(
+                &ctx,
+                "Как играть?",
+                "Посмотри на башню с часами. Поверни стрелки так, чтобы они показывали нужное время из задания сверху. Нажимай на кнопку «?» в любой момент — я напомню, что делать.",
+            );
+        }
         self.draw_menu_button();
     }
 
@@ -417,6 +432,17 @@ impl ClockApp {
     }
 
     fn draw_top_buttons(&mut self) {
+        // Заголовок раздела в единой верхней панели App Bar (y=16..60): по центру
+        // между кнопкой «🏠» слева и бейджем звёзд справа
+        {
+            let ctx = self.ctx.clone();
+            ctx.set_fill_style_str("#263238");
+            ctx.set_font("bold 20px Arial");
+            let title = "Мои часы";
+            let tw = text_width(&ctx, title);
+            let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
+        }
+
         // Единый сегментированный переключатель режимов (подложка-капсула +
         // активная вкладка #1976d2 с белым текстом)
         let labels = ["Время", "Час?", "Крутить", "Учебник"];
@@ -446,7 +472,7 @@ impl ClockApp {
             let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
         }
 
-        // Кнопка-переключатель уровня сложности «Время: :00/:30/1⁄4/5 мин»
+        // Кнопка-переключатель уровня сложности «Шаг: 1 час / 30 мин / 15 мин / 5 мин»
         // (справа над башней, под бейджем счёта) — только в режиме «Время»
         if self.state.mode == Mode::SetTime {
             let ctx = self.ctx.clone();
@@ -454,7 +480,7 @@ impl ClockApp {
             draw_tactile_card(&ctx, bx, by, bw, bh, 10.0, "#e8f5e9", "#a5d6a7");
             ctx.set_fill_style_str("#1b5e20");
             ctx.set_font("bold 13px Arial");
-            let label = format!("Время: {}", self.state.difficulty.label());
+            let label = self.state.difficulty.label();
             let tw = text_width(&ctx, &label);
             let _ = ctx.fill_text(&label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
         }
@@ -571,20 +597,16 @@ impl ClockApp {
             }
         }
 
-        // Циферблат: коричневая окантовка + мягкий градиент «стекла»
+        // Циферблат: тонкий аккуратный ободок + светлый кремовый фон
         ctx.begin_path();
-        let _ = ctx.arc(DIAL_CX, DIAL_CY, CLOCK_RADIUS + 26.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_str("#8d5a3b");
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, CLOCK_RADIUS + 18.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#a1887f");
         ctx.fill();
 
-        // Градиент стекла: светлый сверху-слева, чуть темнее к низу — объёмный вид
-        let gradient = self.ctx.create_linear_gradient(DIAL_CX - 40.0, DIAL_CY - 60.0, DIAL_CX + 40.0, DIAL_CY + 70.0);
-        let _ = gradient.add_color_stop(0.0, "#fffdf5");
-        let _ = gradient.add_color_stop(0.5, "#fdf6e3");
-        let _ = gradient.add_color_stop(1.0, "#f3e9d2");
+        // Светлый кремовый фон циферблата
         ctx.begin_path();
-        let _ = ctx.arc(DIAL_CX, DIAL_CY, CLOCK_RADIUS + 16.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_canvas_gradient(&gradient);
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, CLOCK_RADIUS + 11.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#fffdf7");
         ctx.fill();
 
         // Блик стекла: мягкая дуга сверху-слева (полупрозрачный белый овал)
@@ -651,50 +673,55 @@ impl ClockApp {
         ctx.stroke();
     }
 
-    /// Циферблат: деления, цифры, стрелки (без башни — вызывается из режимов)
+    /// Циферблат: 60 минутных рисок, цифры часов, минутные подсказки снаружи,
+    /// стрелки (без башни — вызывается из режимов)
     fn draw_dial(&mut self) {
         let ctx = self.ctx.clone();
 
-        // Деления и цифры часов.
-        // Когда включены минутные подсказки (00..55), черточки-засечки НЕ рисуем —
-        // иначе они перечёркивают минутные цифры на радиусе 86. Цифры часов остаются.
-        let draw_ticks = !self.state.minute_hints;
+        // 60 тонких минутных рисок по краю циферблата (каждая 6°).
+        // Часовые риски (каждые 30°) — чуть длиннее и темнее, чтобы отличались.
+        for i in 0..60 {
+            let angle = (i as f64 * 6.0 - 90.0).to_radians();
+            let is_hour = i % 5 == 0;
+            let (r1, r2) = if is_hour {
+                (CLOCK_RADIUS - 10.0, CLOCK_RADIUS - 2.0)
+            } else {
+                (CLOCK_RADIUS - 6.0, CLOCK_RADIUS - 2.0)
+            };
+            let x1 = DIAL_CX + angle.cos() * r1;
+            let y1 = DIAL_CY + angle.sin() * r1;
+            let x2 = DIAL_CX + angle.cos() * r2;
+            let y2 = DIAL_CY + angle.sin() * r2;
+            ctx.begin_path();
+            ctx.move_to(x1, y1);
+            ctx.line_to(x2, y2);
+            ctx.set_stroke_style_str(if is_hour { "#5d4037" } else { "#bcaaa4" });
+            ctx.set_line_width(if is_hour { 2.0 } else { 1.0 });
+            ctx.stroke();
+        }
+
+        // Цифры часов 1..12 на радиусе CLOCK_RADIUS - 25 (крупные, синие —
+        // визуальная связка «стрелка -> цифра часа»)
         for i in 1..=12 {
             let angle = (i as f64 * 30.0 - 90.0).to_radians();
-            if draw_ticks {
-                // Деления укорочены: внешний конец на CLOCK_RADIUS - 4
-                let x1 = DIAL_CX + angle.cos() * (CLOCK_RADIUS - 12.0);
-                let y1 = DIAL_CY + angle.sin() * (CLOCK_RADIUS - 12.0);
-                let x2 = DIAL_CX + angle.cos() * (CLOCK_RADIUS - 4.0);
-                let y2 = DIAL_CY + angle.sin() * (CLOCK_RADIUS - 4.0);
-                ctx.begin_path();
-                ctx.move_to(x1, y1);
-                ctx.line_to(x2, y2);
-                ctx.set_stroke_style_str("#5d4037");
-                ctx.set_line_width(2.0);
-                ctx.stroke();
-            }
-
-            let tx = DIAL_CX + angle.cos() * (CLOCK_RADIUS - 30.0);
-            let ty = DIAL_CY + angle.sin() * (CLOCK_RADIUS - 30.0);
-            // Цифры часов — синий, как часовая стрелка: визуальная связка «стрелка -> цифра часа»
+            let tx = DIAL_CX + angle.cos() * (CLOCK_RADIUS - 25.0);
+            let ty = DIAL_CY + angle.sin() * (CLOCK_RADIUS - 25.0);
             ctx.set_fill_style_str("#1565c0");
-            ctx.set_font("bold 19px Arial");
+            ctx.set_font("bold 20px Arial");
             let s = format!("{}", i);
             let nw = text_width(&ctx, &s);
             let _ = ctx.fill_text(&s, tx - nw / 2.0, ty + 7.0);
         }
 
-        // Подсказка минут (00, 05, ... 55) — внутреннее кольцо у циферблата,
-        // связь «часы × 5 = минуты». Цвет как у минутной стрелки (#2e7d32).
+        // Минутные подсказки (00, 05, ... 55) — СНАРУЖИ ободка на радиусе
+        // CLOCK_RADIUS + 28: внутри циферблата не тесно, связь «часы × 5 = минуты»
+        // сохраняется. Цвет как у минутной стрелки (#2e7d32).
         if self.state.minute_hints {
             let ctx = self.ctx.clone();
             for i in 0..12 {
                 let angle = (i as f64 * 30.0 - 90.0).to_radians();
-                // Внутреннее кольцо: радиус 86 (+6 наружу от прежних 80) — минутные цифры
-                // больше не наезжают на черточки часовых делений (те укорочены до R-4)
-                let tx = DIAL_CX + angle.cos() * 86.0;
-                let ty = DIAL_CY + angle.sin() * 86.0;
+                let tx = DIAL_CX + angle.cos() * (CLOCK_RADIUS + 28.0);
+                let ty = DIAL_CY + angle.sin() * (CLOCK_RADIUS + 28.0);
                 ctx.set_fill_style_str("#2e7d32"); // цвет минутной стрелки
                 ctx.set_font("bold 11px Arial");
                 let s = format!("{:02}", i * 5);
@@ -853,14 +880,9 @@ impl ClockApp {
     }
 
     fn draw_set_time(&mut self) {
-        // Задание — бейдж-заголовок между кнопками и шпилем (ничего не перекрывает)
-        self.draw_badge_sized(
-            &format!("⏰ {}", self.target_text()),
-            94.0,
-            "#2e7d32",
-            "#e8f5e9",
-            19.0,
-        );
+        // Задание — спокойная тактильная карточка на строке настроек (y=124..158),
+        // по центру между кнопками «Минуты» слева и «Шаг: ...» справа
+        self.draw_task_card(&format!("⏰ {}", self.target_text()));
 
         self.draw_dial();
 
@@ -893,14 +915,8 @@ impl ClockApp {
     }
 
     fn draw_what_hour_mode(&mut self) {
-        // Задание — бейдж-заголовок между кнопками и шпилем (с именем питомца)
-        self.draw_badge_sized(
-            &format!("Который час?"),
-            94.0,
-            "#2e7d32",
-            "#e8f5e9",
-            19.0,
-        );
+        // Задание — спокойная тактильная карточка на строке настроек (y=124..158)
+        self.draw_task_card("Который час?");
 
         // Стрелки показывают время (установлено в new_what_hour)
         self.draw_dial();
@@ -1095,6 +1111,19 @@ impl ClockApp {
         self.draw_badge_sized(text, cy, text_color, bg_color, 21.0);
     }
 
+    /// Спокойная тактильная карточка задания на строке настроек (y=124..158):
+    /// белая карточка с мягким бортиком-тенью, по центру между кнопками «Минуты»
+    /// слева и «Шаг: ...» справа. Не касается ни кнопок по бокам, ни колокольчика.
+    fn draw_task_card(&mut self, text: &str) {
+        let ctx = self.ctx.clone();
+        let (bx, by, bw, bh) = (138.0, 124.0, 144.0, 34.0);
+        draw_tactile_card(&ctx, bx, by, bw, bh, 10.0, "#ffffff", "#cfd8dc");
+        ctx.set_fill_style_str("#2e7d32");
+        ctx.set_font("bold 16px Arial");
+        let tw = text_width(&ctx, text);
+        let _ = ctx.fill_text(text, bx + (bw - tw) / 2.0, by + bh / 2.0 + 6.0);
+    }
+
     fn draw_badge_sized(&mut self, text: &str, cy: f64, text_color: &str, bg_color: &str, font_size: f64) {
         let ctx = self.ctx.clone();
         ctx.set_font(&format!("bold {}px Arial", font_size));
@@ -1118,8 +1147,8 @@ impl ClockApp {
     /// Полный режим обучалки: циферблат с примером, подсветка по шагу, кнопка/проверка внизу
     fn draw_tutorial_mode(&mut self) {
         let ctx = self.ctx.clone();
-        // Заголовок-бейдж (короткий, чтобы не наезжал на бейдж счёта)
-        self.draw_badge_sized("Обучение", 94.0, "#2e7d32", "#e8f5e9", 19.0);
+        // Заголовок — спокойная тактильная карточка на строке настроек (y=124..158)
+        self.draw_task_card("Обучение");
 
         // Циферблат: в обучалке минутные подсказки не нужны — рисуем напрямую
         self.draw_dial();
@@ -1438,6 +1467,21 @@ impl ClockApp {
 
     // ---------- Логика ----------
     pub fn on_mouse_down(&mut self, x: f64, y: f64) {
+        // 0a. Модальное окно подсказки открыто — любое нажатие закрывает его
+        if self.show_help {
+            self.show_help = false;
+            self.redraw_requested = true;
+            return;
+        }
+
+        // 0b. Кнопка «?» — открыть подсказку «Как играть?»
+        let (hbx, hby, hbw, hbh) = help_button_rect();
+        if point_in_rect(x, y, hbx, hby, hbw, hbh) {
+            self.show_help = true;
+            self.redraw_requested = true;
+            return;
+        }
+
         // 0. Кнопка «Меню» — возврат в главное меню
         let (mbx, mby, mbw, mbh) = menu_button_rect();
         if point_in_rect(x, y, mbx, mby, mbw, mbh) {

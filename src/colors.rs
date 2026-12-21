@@ -7,6 +7,9 @@ use web_sys::CanvasRenderingContext2d;
 
 use crate::common::*;
 
+/// Цветные эмодзи-шрифты (Windows/macOS/Android) — вместо чёрно-белых контуров
+const EMOJI_FONT: &str = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Arial";
+
 /// Подуровень тренажёра
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum SubLevel {
@@ -118,6 +121,9 @@ pub struct ColorsApp {
     pub menu_requested: bool,
     /// Запрос перехода в другой раздел (0=Время, 1=Цвета, 2=Органы)
     pub goto_section: Option<usize>,
+
+    /// Открыто ли модальное окно подсказки «Как играть?»
+    show_help: bool,
 }
 
 impl ColorsApp {
@@ -147,6 +153,7 @@ impl ColorsApp {
             score_bump_requested: false,
             menu_requested: false,
             goto_section: None,
+            show_help: false,
         };
         app.new_round();
         Ok(app)
@@ -317,11 +324,10 @@ impl ColorsApp {
 
     pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
         let ctx = self.ctx.clone();
-        // Фон — общий спокойный стиль
-        ctx.set_fill_style_str("#dbeefe");
+        // Фон — динамический цвет неба по погоде + мягкие двухслойные холмы травы
+        ctx.set_fill_style_str(crate::common::sky_color(shared.weather.current));
         ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
-        ctx.set_fill_style_str("#a5d6a7");
-        ctx.fill_rect(0.0, 620.0, CANVAS_W, CANVAS_H - 620.0);
+        crate::common::draw_grass_hills(&ctx);
 
         crate::menu::draw_clouds(shared);
 
@@ -335,6 +341,18 @@ impl ColorsApp {
         // Кнопка «Меню» поверх всего
         self.draw_menu_button();
         crate::menu::draw_score_badge(shared);
+
+        // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
+        draw_help_button(&ctx);
+
+        // Модальное окно подсказки — поверх всех элементов экрана
+        if self.show_help {
+            draw_help_modal(
+                &ctx,
+                "Как играть?",
+                "Выбери цвет или предмет по образцу сверху. Нажимай на карточку с правильным ответом. Если ошибёшься — ничего страшного, правильная карточка подсветится сама. Кнопка «?» напомнит правила.",
+            );
+        }
     }
 
     fn draw_menu_button(&mut self) {
@@ -343,7 +361,8 @@ impl ColorsApp {
         // Тактильная кнопка без серой рамки: мягкий бортик-тень снизу
         draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#ffffff", "#cfd8dc");
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 20px Arial");
+        // Эмодзи «🏠» — цветным эмодзи-шрифтом
+        ctx.set_font(&format!("bold 20px {}", EMOJI_FONT));
         let label = "🏠";
         let tw = text_width(&ctx, label);
         let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
@@ -394,9 +413,10 @@ impl ColorsApp {
                 ctx.set_line_width(2.0);
                 ctx.stroke();
                 // Крупный цветной предмет по центру карточки — выбранный в
-                // new_round и сохранённый в State (не мерцает при перерисовке)
+                // new_round и сохранённый в State (не мерцает при перерисовке).
+                // Цветной эмодзи-шрифт — эмодзи отображаются в цвете.
                 let label = self.state.task_emoji;
-                ctx.set_font("92px Arial");
+                ctx.set_font(&format!("92px {}", EMOJI_FONT));
                 let tw = text_width(&ctx, label);
                 let _ = ctx.fill_text(label, cx + (cw - tw) / 2.0, cy + ch / 2.0 + 32.0);
 
@@ -422,7 +442,9 @@ impl ColorsApp {
             }
             SubLevel::Mixing => {
                 // Два полупрозрачных круга + знак «+» и «= ?», расставлены
-                // по горизонтали с учётом ширины текста (text_width)
+                // по горизонтали с учётом ширины текста (text_width).
+                // Белая краска получает тонкую серую обводку — чётко выделяется
+                // на фоне неба.
                 let cy = 300.0;
                 let r = 44.0;
                 ctx.save();
@@ -431,6 +453,11 @@ impl ColorsApp {
                 let _ = ctx.arc(112.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(self.state.mix_a);
                 ctx.fill();
+                if self.state.mix_a == "#ffffff" {
+                    ctx.set_stroke_style_str("#b0bec5");
+                    ctx.set_line_width(2.0);
+                    ctx.stroke();
+                }
                 ctx.restore();
 
                 // Знак «+» строго по центру между кругами (112+r .. 256-r)
@@ -445,6 +472,11 @@ impl ColorsApp {
                 let _ = ctx.arc(256.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(self.state.mix_b);
                 ctx.fill();
+                if self.state.mix_b == "#ffffff" {
+                    ctx.set_stroke_style_str("#b0bec5");
+                    ctx.set_line_width(2.0);
+                    ctx.stroke();
+                }
                 ctx.restore();
 
                 // Знак «= ?» с отступом от правого края экрана
@@ -497,7 +529,8 @@ impl ColorsApp {
                 // «Оттенки»: НЕ рисуем цветной квадрат внутри карточки — он
                 // выдавал бы правильный предмет. Только чистая белая тактильная
                 // карточка и крупный предмет (эмодзи) по центру.
-                ctx.set_font("52px Arial");
+                // Цветной эмодзи-шрифт — эмодзи отображаются в цвете.
+                ctx.set_font(&format!("52px {}", EMOJI_FONT));
                 let tw = text_width(&ctx, opt.label);
                 let _ = ctx.fill_text(opt.label, -tw / 2.0, 18.0);
             } else {
@@ -549,6 +582,19 @@ impl ColorsApp {
     // ---------- Логика ----------
 
     pub fn on_mouse_down(&mut self, x: f64, y: f64) {
+        // Модальное окно подсказки открыто — любое нажатие закрывает его
+        if self.show_help {
+            self.show_help = false;
+            return;
+        }
+
+        // Кнопка «?» — открыть подсказку
+        let (hbx, hby, hbw, hbh) = help_button_rect();
+        if point_in_rect(x, y, hbx, hby, hbw, hbh) {
+            self.show_help = true;
+            return;
+        }
+
         // Кнопка «Меню»
         let (mbx, mby, mbw, mbh) = menu_button_rect();
         if point_in_rect(x, y, mbx, mby, mbw, mbh) {

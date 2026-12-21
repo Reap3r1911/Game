@@ -71,14 +71,14 @@ pub const CANVAS_H: f64 = 810.0;
 
 // Башня
 pub const TOWER_CX: f64 = 210.0; // центр по X
-pub const TOWER_TOP: f64 = 213.0; // низ крыши (верх башни) — опущено на 18px, чтобы колокол не упирался в бейдж
-pub const TOWER_BOTTOM: f64 = 658.0; // низ башни
+pub const TOWER_TOP: f64 = 242.0; // низ крыши (верх башни) — опущено, чтобы между строкой задания (y=158) и колокольчиком на шпиле был свободный зазор
+pub const TOWER_BOTTOM: f64 = 668.0; // низ башни
 pub const TOWER_HW: f64 = 130.0; // половина ширины башни
 pub const ROOF_H: f64 = 58.0;
 
 // Циферблат внутри башни
 pub const DIAL_CX: f64 = 210.0;
-pub const DIAL_CY: f64 = 333.0; // опущен на 18px вместе с башней
+pub const DIAL_CY: f64 = 362.0; // опущен вместе с башней
 pub const CLOCK_RADIUS: f64 = 95.0;
 pub const HOUR_HAND_LEN: f64 = 50.0;
 pub const MINUTE_HAND_LEN: f64 = 50.0; // укорочена, чтобы в положении 12 не перечеркивать цифру
@@ -197,12 +197,14 @@ pub struct Cloud {
 /// Спокойные состояния неба для детей с РАС: без резких вспышек и звуков.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Weather {
-    /// Солнечно: тёплое солнце с ореолом и лучиками + 3–4 пушистых облака
+    /// Ясно: тёплое пастельно-голубое небо + мягкий полупрозрачный круг солнца
     Sunny,
-    /// Облачно: солнце прячется, 5–6 объёмных облаков разного размера
+    /// Облачно: спокойный мягкий серо-голубой тон
     Cloudy,
-    /// Тихий дождик: серо-голубые облака + спокойные полупрозрачные капли
+    /// Дождь: приглушённый серо-синий фон + редкие тонкие штрихи дождя
     Rainy,
+    /// Снег: нежный зимний бело-голубой фон + мягко падающие снежинки
+    Snowy,
 }
 
 /// Состояние живой погоды: плавная смена каждые ~25 секунд с мягким переходом
@@ -219,12 +221,13 @@ impl WeatherState {
         Self { current: Weather::Sunny, transition: 1.0, timer: 25.0 }
     }
 
-    /// Плавный переход к следующему состоянию (цикл: Солнечно -> Облачно -> Дождик)
+    /// Плавный переход к следующему состоянию (цикл: Ясно -> Облачно -> Дождь -> Снег)
     pub fn next(&mut self) {
         self.current = match self.current {
             Weather::Sunny => Weather::Cloudy,
             Weather::Cloudy => Weather::Rainy,
-            Weather::Rainy => Weather::Sunny,
+            Weather::Rainy => Weather::Snowy,
+            Weather::Snowy => Weather::Sunny,
         };
         self.transition = 0.0;
         self.timer = 25.0;
@@ -244,6 +247,43 @@ impl WeatherState {
     }
 }
 
+/// Цвет неба в зависимости от погоды (мягкие пастельные тона для детей с РАС):
+/// Ясно — тёплый голубой, Облачно — серо-голубой, Дождь — приглушённый
+/// серо-синий, Снег — нежный зимний бело-голубой.
+pub fn sky_color(weather: Weather) -> &'static str {
+    match weather {
+        Weather::Sunny => "#e3f2fd",
+        Weather::Cloudy => "#dce6f0",
+        Weather::Rainy => "#cfd8dc",
+        Weather::Snowy => "#e8eef5",
+    }
+}
+
+/// Мягкий двухслойный плавный холм травы внизу экрана (задний слой светлее,
+/// передний — основной). Нижняя граница сохраняется для персонажей и звёздочек.
+pub fn draw_grass_hills(ctx: &CanvasRenderingContext2d) {
+    // Задний холм (светлее, чуть выше)
+    ctx.set_fill_style_str("#b9e1bc");
+    ctx.begin_path();
+    ctx.move_to(0.0, 640.0);
+    ctx.quadratic_curve_to(105.0, 600.0, 210.0, 632.0);
+    ctx.quadratic_curve_to(315.0, 660.0, CANVAS_W, 618.0);
+    ctx.line_to(CANVAS_W, CANVAS_H);
+    ctx.line_to(0.0, CANVAS_H);
+    ctx.close_path();
+    ctx.fill();
+    // Передний основной слой травы
+    ctx.set_fill_style_str("#a5d6a7");
+    ctx.begin_path();
+    ctx.move_to(0.0, 668.0);
+    ctx.quadratic_curve_to(140.0, 636.0, 260.0, 660.0);
+    ctx.quadratic_curve_to(350.0, 676.0, CANVAS_W, 652.0);
+    ctx.line_to(CANVAS_W, CANVAS_H);
+    ctx.line_to(0.0, CANVAS_H);
+    ctx.close_path();
+    ctx.fill();
+}
+
 // ---------- Простой ГПСЧ (без зависимостей) ----------
 pub struct Rng(pub u32);
 
@@ -261,16 +301,58 @@ impl Rng {
 
 // ---------- Геометрия кнопок ----------
 
-/// Прямоугольник кнопки-переключателя «Минуты» (справа над башней)
+/// Прямоугольник кнопки-переключателя «Минуты» — строка настроек под
+/// сегментированным контролом (y=74..116), строго на y=124
 pub fn minute_toggle_rect() -> (f64, f64, f64, f64) {
-    // Левый верхний угол: не наезжает на бейдж задания (по центру), шпиль и крышу
-    (12.0, 78.0, 118.0, 34.0)
+    (16.0, 124.0, 114.0, 34.0)
 }
 
-/// Прямоугольник кнопки уровня сложности «Время: :00/:30/1⁄4/5 мин»
-/// (справа над башней, под бейджем счёта звёзд)
+/// Прямоугольник кнопки уровня сложности «Шаг: 1 час / 30 мин / 15 мин / 5 мин» —
+/// строка настроек под сегментированным контролом, строго на y=124
 pub fn difficulty_rect() -> (f64, f64, f64, f64) {
-    (288.0, 122.0, 120.0, 34.0)
+    (290.0, 124.0, 114.0, 34.0)
+}
+
+/// Прямоугольник кнопки подсказки «?» («Как играть?») — рядом с кнопкой «🏠»
+/// в левой части App Bar (единый для всех разделов).
+pub fn help_button_rect() -> (f64, f64, f64, f64) {
+    (72.0, 16.0, 44.0, 44.0)
+}
+
+/// Тактильная кнопка подсказки «?»: белая карточка с синим знаком вопроса.
+pub fn draw_help_button(ctx: &CanvasRenderingContext2d) {
+    let (bx, by, bw, bh) = help_button_rect();
+    draw_tactile_card(ctx, bx, by, bw, bh, 12.0, "#ffffff", "#cfd8dc");
+    ctx.set_fill_style_str("#1976d2");
+    ctx.set_font("bold 20px Arial");
+    let tw = text_width(ctx, "?");
+    let _ = ctx.fill_text("?", bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
+}
+
+/// Модальное окно подсказки «Как играть?»: полупрозрачное затемнение экрана,
+/// белая тактильная карточка с заголовком и понятным текстом (перенос строк),
+/// зелёная кнопка «Понятно». Любое нажатие вне кнопки закрывает окно.
+pub fn draw_help_modal(ctx: &CanvasRenderingContext2d, title: &str, text: &str) {
+    // Затемнение экрана
+    ctx.set_fill_style_str("rgba(0, 0, 0, 0.4)");
+    ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
+    // Белая тактильная карточка модалки
+    draw_tactile_card(ctx, 24.0, 230.0, 372.0, 310.0, 18.0, "#ffffff", "#cfd8dc");
+    // Заголовок по центру
+    ctx.set_fill_style_str("#263238");
+    ctx.set_font("bold 19px Arial");
+    let tw = text_width(ctx, title);
+    let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 275.0);
+    // Понятный текст с переносом строк
+    ctx.set_fill_style_str("#37474f");
+    ctx.set_font("15px Arial");
+    draw_wrapped_text(ctx, text, CANVAS_W / 2.0, 365.0, 332.0, 22.0);
+    // Зелёная тактильная кнопка «Понятно»
+    draw_tactile_card(ctx, 130.0, 472.0, 160.0, 48.0, 14.0, "#a5d6a7", "#81c784");
+    ctx.set_fill_style_str("#1b5e20");
+    ctx.set_font("bold 17px Arial");
+    let bw = text_width(ctx, "Понятно");
+    let _ = ctx.fill_text("Понятно", 130.0 + (160.0 - bw) / 2.0, 472.0 + 48.0 / 2.0 + 6.0);
 }
 
 #[allow(dead_code)]
@@ -724,4 +806,51 @@ pub fn draw_star(ctx: &CanvasRenderingContext2d, cx: f64, cy: f64, r: f64) {
 
 pub fn text_width(ctx: &CanvasRenderingContext2d, text: &str) -> f64 {
     ctx.measure_text(text).map(|m| m.width()).unwrap_or(0.0)
+}
+
+/// Умный перенос текста по словам: строки собираются так, чтобы ширина каждой
+/// была не больше max_w; строки рисуются по центру cx (если строк две —
+/// симметрично вокруг cy с шагом line_height). Подписи на карточках никогда
+/// не вылезает за края.
+pub fn draw_wrapped_text(
+    ctx: &CanvasRenderingContext2d,
+    text: &str,
+    cx: f64,
+    cy: f64,
+    max_w: f64,
+    line_height: f64,
+) {
+    let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        return;
+    }
+    // Собираем строки, не превышающие max_w
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in words {
+        if cur.is_empty() {
+            cur.push_str(w);
+        } else if text_width(ctx, &format!("{} {}", cur, w)) <= max_w {
+            cur.push(' ');
+            cur.push_str(w);
+        } else {
+            lines.push(cur.clone());
+            cur.clear();
+            cur.push_str(w);
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    // Рисуем строки по центру: 1 строка — на cy, 2 строки — симметрично вокруг cy
+    let n = lines.len();
+    for (i, line) in lines.iter().enumerate() {
+        let y = if n == 1 {
+            cy
+        } else {
+            cy - line_height * ((n - 1) as f64 / 2.0) + i as f64 * line_height
+        };
+        let tw = text_width(ctx, line);
+        let _ = ctx.fill_text(line, cx - tw / 2.0, y);
+    }
 }

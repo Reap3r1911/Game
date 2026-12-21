@@ -40,12 +40,12 @@ enum IconKind {
 }
 
 const ORGANS: [Organ; 6] = [
-    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 222.0, r: 20.0, color: "#f8bbd0" },
-    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 218.0, cy: 344.0, r: 18.0, color: "#ef9a9a" },
-    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 342.0, r: 38.0, color: "#b3e5fc" },
-    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 188.0, cy: 392.0, r: 20.0, color: "#ce93d8" },
-    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 232.0, cy: 394.0, r: 20.0, color: "#ffcc80" },
-    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 432.0, r: 20.0, color: "#a5d6a7" },
+    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 215.0, r: 20.0, color: "#f8bbd0" },
+    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 218.0, cy: 336.0, r: 18.0, color: "#ef9a9a" },
+    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 332.0, r: 42.0, color: "#b3e5fc" },
+    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 188.0, cy: 382.0, r: 22.0, color: "#ce93d8" },
+    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 230.0, cy: 384.0, r: 22.0, color: "#ffcc80" },
+    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 422.0, r: 20.0, color: "#a5d6a7" },
 ];
 
 /// Режим внутри раздела
@@ -299,14 +299,24 @@ impl OrgansApp {
     }
 
     /// Слоты органов на теле персонажа (режим «Где находится?»).
-    /// Без пунктирных кругов: только мягкие полупрозрачные тени SVG-иконок
-    /// (alpha 0.25); целевой орган подсвечивается зелёным свечением при
-    /// перетаскивании рядом или после 2 ошибок (hint_active).
+    /// Плотная атлас-компоновка: все органы кроме целевого рисуются ярко
+    /// (alpha 0.85), на месте целевого — светлый контрастный «кармашек»
+    /// (alpha 0.45 с мягкой белой/зелёной обводкой). Порядок слоёв:
+    /// Лёгкие -> Сердце -> Желудок -> Печень -> Почки -> Мозг.
     fn draw_slots(&mut self, assets: &Assets) {
         let ctx = self.ctx.clone();
         let pulse = 0.7 + 0.3 * ((js_sys::Date::now() / 450.0) % std::f64::consts::PI).sin();
-        for (i, organ) in ORGANS.iter().enumerate() {
-            let is_target = i == self.state.target_idx;
+
+        // Порядок слоёв отрисовки (анатомическая цельность):
+        // сначала лёгкие, сердце поверх них, затем желудок, печень
+        // (слегка перекрывает край желудка), почки и мозг.
+        let layer_order = [IconKind::Lungs, IconKind::Heart, IconKind::Stomach, IconKind::Liver, IconKind::Kidneys, IconKind::Brain];
+
+        for kind in layer_order {
+            // Индекс органа в ORGANS по виду иконки
+            let idx = ORGANS.iter().position(|o| o.icon == kind).unwrap_or(0);
+            let organ = &ORGANS[idx];
+            let is_target = idx == self.state.target_idx;
             // Подсветка правильного слота: при перетаскивании рядом или подсказка
             let near = if let Some(card) = self.drag_card {
                 let dist = ((self.drag_x - organ.cx).powi(2) + (self.drag_y - organ.cy).powi(2)).sqrt();
@@ -316,36 +326,52 @@ impl OrgansApp {
             };
             let hint = self.state.hint_active && is_target;
 
-            // Мягкое зелёное свечение целевого органа (без резких рамок)
-            if near || hint {
+            if is_target {
+                // На месте целевого органа — светлый контрастный «кармашек»
                 ctx.save();
-                ctx.set_global_alpha(0.35 * pulse);
+                ctx.set_global_alpha(0.45);
+                let pocket_r = organ.r + 6.0;
                 ctx.begin_path();
-                let _ = ctx.arc(organ.cx, organ.cy, organ.r + 12.0 * pulse, 0.0, std::f64::consts::PI * 2.0);
-                ctx.set_fill_style_str("#66bb6a");
+                let _ = ctx.arc(organ.cx, organ.cy, pocket_r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str("#ffffff");
                 ctx.fill();
+                // Мягкая зелёная обводка кармашка
+                ctx.set_stroke_style_str("#66bb6a");
+                ctx.set_line_width(3.0);
+                ctx.stroke();
+                ctx.restore();
+
+                // Мягкое зелёное свечение при перетаскивании рядом или подсказке
+                if near || hint {
+                    ctx.save();
+                    ctx.set_global_alpha(0.35 * pulse);
+                    ctx.begin_path();
+                    let _ = ctx.arc(organ.cx, organ.cy, pocket_r + 10.0 * pulse, 0.0, std::f64::consts::PI * 2.0);
+                    ctx.set_fill_style_str("#66bb6a");
+                    ctx.fill();
+                    ctx.restore();
+                }
+            } else {
+                // Остальные органы — ярко и чётко, как полноценный атлас
+                ctx.save();
+                ctx.set_global_alpha(0.85);
+                if organ.icon == IconKind::Kidneys {
+                    // Две почки на пояснице (±22), правая зеркальная
+                    self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 22.0, organ.cy, 28.0, false);
+                    self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 22.0, organ.cy, 28.0, true);
+                } else {
+                    let size = match organ.icon {
+                        IconKind::Brain => 36.0,
+                        IconKind::Heart => 34.0,
+                        IconKind::Lungs => 86.0,
+                        IconKind::Liver => 48.0,
+                        IconKind::Stomach => 46.0,
+                        IconKind::Kidneys => 28.0,
+                    };
+                    self.draw_organ_icon(assets, organ.icon, organ.cx, organ.cy, size, false);
+                }
                 ctx.restore();
             }
-
-            // Полупрозрачная тень-подсказка: сама SVG-иконка органа на месте (alpha 0.25)
-            ctx.save();
-            ctx.set_global_alpha(0.25);
-            if organ.icon == IconKind::Kidneys {
-                // Две почки на талии (±20), правая зеркальная
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 20.0, organ.cy, 28.0, false);
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 20.0, organ.cy, 28.0, true);
-            } else {
-                let size = match organ.icon {
-                    IconKind::Brain => 34.0,
-                    IconKind::Heart => 32.0,
-                    IconKind::Lungs => 76.0,
-                    IconKind::Liver => 38.0,
-                    IconKind::Stomach => 38.0,
-                    IconKind::Kidneys => 28.0,
-                };
-                self.draw_organ_icon(assets, organ.icon, organ.cx, organ.cy, size, false);
-            }
-            ctx.restore();
         }
     }
 
@@ -561,9 +587,14 @@ impl OrgansApp {
 
         self.draw_silhouette(assets);
 
-        // Все органы на своих местах; выбранный мягко подсвечен
-        for (i, organ) in ORGANS.iter().enumerate() {
-            let selected = self.state.selected_organ == Some(i);
+        // Все органы на своих местах в плотной атлас-компоновке;
+        // выбранный мягко подсвечен. Порядок слоёв: Лёгкие -> Сердце ->
+        // Желудок -> Печень -> Почки -> Мозг.
+        let layer_order = [IconKind::Lungs, IconKind::Heart, IconKind::Stomach, IconKind::Liver, IconKind::Kidneys, IconKind::Brain];
+        for kind in layer_order {
+            let idx = ORGANS.iter().position(|o| o.icon == kind).unwrap_or(0);
+            let organ = &ORGANS[idx];
+            let selected = self.state.selected_organ == Some(idx);
             if selected {
                 ctx.save();
                 let pulse = 0.8 + 0.2 * ((js_sys::Date::now() / 450.0) % std::f64::consts::PI).sin();
@@ -575,18 +606,18 @@ impl OrgansApp {
                 ctx.restore();
             }
             if organ.icon == IconKind::Kidneys {
-                // Почки: две отдельные иконки kidney.svg на талии (±20),
+                // Почки: две отдельные иконки kidney.svg на пояснице (±22),
                 // правая — зеркально отражённая (scale(-1, 1))
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 20.0, organ.cy, 28.0, false);
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 20.0, organ.cy, 28.0, true);
+                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 22.0, organ.cy, 28.0, false);
+                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 22.0, organ.cy, 28.0, true);
             } else {
                 // Чистая SVG-иконка прямо на теле (без серых овальных подложек)
                 let size = match organ.icon {
-                    IconKind::Brain => 34.0,
-                    IconKind::Heart => 32.0,
-                    IconKind::Lungs => 76.0,
-                    IconKind::Liver => 38.0,
-                    IconKind::Stomach => 38.0,
+                    IconKind::Brain => 36.0,
+                    IconKind::Heart => 34.0,
+                    IconKind::Lungs => 86.0,
+                    IconKind::Liver => 48.0,
+                    IconKind::Stomach => 46.0,
                     IconKind::Kidneys => 28.0,
                 };
                 self.draw_organ_icon(assets, organ.icon, organ.cx, organ.cy, size, false);

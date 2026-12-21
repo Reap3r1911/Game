@@ -303,8 +303,16 @@ impl Settings {
 /// Спокойная русская озвучка через Web Speech API (Блок A ROADMAP).
 /// Если `enabled == false` или API недоступен — безопасно игнорирует без паники.
 /// Предыдущая фраза отменяется, чтобы фразы не накладывались друг на друга.
+///
+/// Мобильные особенности (iOS Safari / Android Chrome):
+/// - объект фразы удерживается в `ACTIVE_UTTERANCE`, иначе сборщик мусора
+///   может удалить его до начала воспроизведения;
+/// - на Android Chrome движок речи часто «засыпает» в состоянии paused —
+///   перед новой фразой вызываем `resume()`;
+/// - голос подбирается явно: первый `ru-*` голос (желательно локальный),
+///   иначе на устройствах без русского голоса фраза может не прозвучать.
 pub fn speak(text: &str, enabled: bool) {
-    if !enabled {
+    if !enabled || text.trim().is_empty() {
         return;
     }
     let Some(window) = web_sys::window() else { return };
@@ -312,11 +320,74 @@ pub fn speak(text: &str, enabled: bool) {
     let Ok(synth) = window.speech_synthesis() else { return };
     // Отменяем предыдущую фразу, чтобы не копились очереди
     synth.cancel();
+    // Android Chrome: движок речи «засыпает» в paused — будим его
+    if synth.paused() {
+        let _ = synth.resume();
+    }
     if let Ok(utterance) = web_sys::SpeechSynthesisUtterance::new_with_text(text) {
         utterance.set_lang("ru-RU");
-        utterance.set_rate(0.92);
+        utterance.set_rate(0.95);
+        utterance.set_pitch(1.0);
+        utterance.set_volume(1.0);
+        // Явный подбор русского голоса: первый ru-* (желательно локальный).
+        // На iOS/Android без явного выбора иногда проигрывается дефолтный
+        // английский голос или ничего.
+        let voices = synth.get_voices();
+        let mut chosen: Option<web_sys::SpeechSynthesisVoice> = None;
+        for voice in voices.iter().filter_map(|v| v.dyn_into::<web_sys::SpeechSynthesisVoice>().ok()) {
+            let is_ru = voice.lang().to_lowercase().starts_with("ru");
+            if is_ru {
+                // Локальный голос предпочтительнее сетевого
+                if voice.local_service() {
+                    chosen = Some(voice);
+                    break;
+                }
+                if chosen.is_none() {
+                    chosen = Some(voice);
+                }
+            }
+        }
+        if let Some(voice) = chosen {
+            utterance.set_voice(Some(&voice));
+        }
+        // Удерживаем фразу в thread-local: мобильный браузер не должен
+        // удалить объект сборщиком мусора до начала воспроизведения
+        ACTIVE_UTTERANCE.with(|c| *c.borrow_mut() = Some(utterance.clone()));
         let _ = synth.speak(&utterance);
     }
+}
+
+// Удерживаемый объект текущей фразы (мобильные браузеры могут удалить
+// SpeechSynthesisUtterance сборщиком мусора до начала воспроизведения,
+// если на него нет живой ссылки)
+thread_local! {
+    static ACTIVE_UTTERANCE: std::cell::RefCell<Option<web_sys::SpeechSynthesisUtterance>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+// Флаг «речь разблокирована» (первое касание экрана)
+thread_local! {
+    static SPEECH_UNLOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Разблокировка TTS при первом касании экрана (iOS Safari / Android Chrome
+/// требуют пользовательского жеста для запуска speechSynthesis). Создаёт
+/// пустую фразу с нулевой громкостью — она无声но «будит» движок речи.
+/// Выполняется один раз по флагу `SPEECH_UNLOCKED`.
+pub fn unlock_speech() {
+    if SPEECH_UNLOCKED.with(|c| c.get()) {
+        return;
+    }
+    let Some(window) = web_sys::window() else { return };
+    let Ok(synth) = window.speech_synthesis() else { return };
+    if let Ok(u) = web_sys::SpeechSynthesisUtterance::new_with_text("") {
+        u.set_volume(0.0);
+        u.set_lang("ru-RU");
+        // Удерживаем объект, чтобы он не был удалён до воспроизведения
+        ACTIVE_UTTERANCE.with(|c| *c.borrow_mut() = Some(u.clone()));
+        let _ = synth.speak(&u);
+    }
+    SPEECH_UNLOCKED.with(|c| c.set(true));
 }
 
 /// Останавливает текущую озвучку (Web Speech API `cancel()`).
@@ -329,6 +400,8 @@ pub fn stop_speech() {
             synth.cancel();
         }
     }
+    // Освобождаем удерживаемый объект фразы
+    ACTIVE_UTTERANCE.with(|c| *c.borrow_mut() = None);
 }
 
 /// Мягкий двухслойный плавный холм травы внизу экрана (задний слой светлее,

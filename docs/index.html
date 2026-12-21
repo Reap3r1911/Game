@@ -62,7 +62,7 @@
     </div>
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=952308';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=975102';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -91,6 +91,18 @@
             // iOS: высота меняется при появлении/скрытии панелей и клавиатуры
             window.visualViewport.addEventListener('resize', fitCanvas);
         }
+
+        // Прогрев списка голосов Web Speech API при первом касании экрана:
+        // на Android Chrome и iOS Safari getVoices() часто пуст при загрузке
+        // и заполняется асинхронно — вызываем его по touchstart/click, чтобы
+        // русский голос был найден при первой озвучке. Слушатель одноразовый.
+        function warmUpVoices() {
+            if (window.speechSynthesis) {
+                window.speechSynthesis.getVoices();
+            }
+        }
+        canvas.addEventListener('touchstart', warmUpVoices, { passive: true, once: true });
+        canvas.addEventListener('click', warmUpVoices, { passive: true, once: true });
 
         async function main() {
             await init();

@@ -1,8 +1,9 @@
 //! Раздел «Карточки просьб» — упрощённый PECS (Picture Exchange Communication
 //! System) для неговорящих и малоговорящих детей с РАС.
-//! Крупные тактильные карточки базовых потребностей и еды/занятий: нажатие
-//! добавляет карточку в полосу фразы «Я хочу...» и ВСЕГДА озвучивается голосом
-//! (независимо от настройки звука в играх — это коммуникатор, а не тренажёр).
+//! 48 крупных тактильных карточек в 4 категориях («Базовые», «Еда», «Занятия»,
+//! «Люди и места»): нажатие добавляет карточку в верхнюю полосу фразы
+//! «Я хочу...» (до 3 карточек) и ВСЕГДА озвучивается голосом (независимо от
+//! настройки звука в играх — это коммуникатор, а не тренажёр).
 
 use wasm_bindgen::prelude::*;
 use web_sys::CanvasRenderingContext2d;
@@ -15,10 +16,14 @@ const EMOJI_FONT: &str = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emo
 /// Категория карточек просьб
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Category {
-    /// «Базовые»: базовые потребности и ответы (8 карточек)
+    /// «Базовые»: базовые потребности и ответы (12 карточек)
     Basic,
-    /// «Еда и занятия»: еда, игрушки и activities (8 карточек)
-    FoodActivities,
+    /// «Еда»: напитки и блюда (12 карточек)
+    Food,
+    /// «Занятия»: игрушки и активности (12 карточек)
+    Activities,
+    /// «Люди и места»: люди и локации (12 карточек)
+    PeoplePlaces,
 }
 
 impl Category {
@@ -27,7 +32,9 @@ impl Category {
     fn label(&self) -> &'static str {
         match self {
             Category::Basic => "Базовые",
-            Category::FoodActivities => "Еда и занятия",
+            Category::Food => "Еда",
+            Category::Activities => "Занятия",
+            Category::PeoplePlaces => "Люди и места",
         }
     }
 }
@@ -41,8 +48,8 @@ struct PecCard {
     speak_text: &'static str,
 }
 
-/// Карточки категории «Базовые» (сетка 2×4)
-const BASIC_CARDS: [PecCard; 8] = [
+/// Карточки категории «Базовые» (сетка 3×4)
+const BASIC_CARDS: [PecCard; 12] = [
     PecCard { emoji: "💧", name: "Хочу пить", speak_text: "Хочу пить" },
     PecCard { emoji: "🍲", name: "Хочу кушать", speak_text: "Хочу кушать" },
     PecCard { emoji: "🚽", name: "В туалет", speak_text: "В туалет" },
@@ -51,24 +58,64 @@ const BASIC_CARDS: [PecCard; 8] = [
     PecCard { emoji: "🙏", name: "Помоги", speak_text: "Помоги" },
     PecCard { emoji: "✅", name: "Да", speak_text: "Да" },
     PecCard { emoji: "❌", name: "Нет", speak_text: "Нет" },
+    PecCard { emoji: "✋", name: "Стоп", speak_text: "Стоп" },
+    PecCard { emoji: "➕", name: "Ещё", speak_text: "Ещё" },
+    PecCard { emoji: "😴", name: "Спать", speak_text: "Спать" },
+    PecCard { emoji: "🧣", name: "Холодно", speak_text: "Холодно" },
 ];
 
-/// Карточки категории «Еда и занятия» (сетка 2×4)
-const FOOD_CARDS: [PecCard; 8] = [
-    PecCard { emoji: "🍎", name: "Яблоко", speak_text: "Яблоко" },
+/// Карточки категории «Еда» (сетка 3×4)
+const FOOD_CARDS: [PecCard; 12] = [
+    PecCard { emoji: "🥛", name: "Вода", speak_text: "Вода" },
+    PecCard { emoji: "🧃", name: "Сок", speak_text: "Сок" },
+    PecCard { emoji: "🫖", name: "Чай", speak_text: "Чай" },
+    PecCard { emoji: "🍼", name: "Молоко", speak_text: "Молоко" },
+    PecCard { emoji: "🥣", name: "Суп", speak_text: "Суп" },
+    PecCard { emoji: "🍚", name: "Каша", speak_text: "Каша" },
     PecCard { emoji: "🍞", name: "Хлеб", speak_text: "Хлеб" },
-    PecCard { emoji: "🥛", name: "Вода / Сок", speak_text: "Вода или сок" },
+    PecCard { emoji: "🍎", name: "Яблоко", speak_text: "Яблоко" },
+    PecCard { emoji: "🍌", name: "Банан", speak_text: "Банан" },
+    PecCard { emoji: "🍪", name: "Печенье", speak_text: "Печенье" },
+    PecCard { emoji: "🧀", name: "Сыр", speak_text: "Сыр" },
+    PecCard { emoji: "🍨", name: "Йогурт", speak_text: "Йогурт" },
+];
+
+/// Карточки категории «Занятия» (сетка 3×4)
+const ACTIVITIES_CARDS: [PecCard; 12] = [
     PecCard { emoji: "🧸", name: "Игрушка", speak_text: "Игрушка" },
+    PecCard { emoji: "⚽", name: "Мяч", speak_text: "Мяч" },
+    PecCard { emoji: "🧩", name: "Пазл", speak_text: "Пазл" },
+    PecCard { emoji: "🚗", name: "Машинка", speak_text: "Машинка" },
     PecCard { emoji: "📚", name: "Книжка", speak_text: "Книжка" },
     PecCard { emoji: "🎨", name: "Рисовать", speak_text: "Рисовать" },
-    PecCard { emoji: "🌳", name: "Гулять", speak_text: "Гулять" },
+    PecCard { emoji: "🧱", name: "Кубики", speak_text: "Кубики" },
     PecCard { emoji: "🎵", name: "Музыка", speak_text: "Музыка" },
+    PecCard { emoji: "📺", name: "Мультик", speak_text: "Мультик" },
+    PecCard { emoji: "🌳", name: "Гулять", speak_text: "Гулять" },
+    PecCard { emoji: "🛝", name: "Площадка", speak_text: "Площадка" },
+    PecCard { emoji: "🛁", name: "Купаться", speak_text: "Купаться" },
+];
+
+/// Карточки категории «Люди и места» (сетка 3×4)
+const PEOPLE_PLACES_CARDS: [PecCard; 12] = [
+    PecCard { emoji: "👩", name: "Мама", speak_text: "Мама" },
+    PecCard { emoji: "👨", name: "Папа", speak_text: "Папа" },
+    PecCard { emoji: "👵", name: "Бабушка", speak_text: "Бабушка" },
+    PecCard { emoji: "👴", name: "Дедушка", speak_text: "Дедушка" },
+    PecCard { emoji: "👩‍🏫", name: "Учитель", speak_text: "Учитель" },
+    PecCard { emoji: "🩺", name: "Врач", speak_text: "Врач" },
+    PecCard { emoji: "🏠", name: "Дома", speak_text: "Дома" },
+    PecCard { emoji: "🏫", name: "В школу", speak_text: "В школу" },
+    PecCard { emoji: "🛒", name: "В магазин", speak_text: "В магазин" },
+    PecCard { emoji: "🚙", name: "В машину", speak_text: "В машину" },
+    PecCard { emoji: "🚿", name: "В ванную", speak_text: "В ванную" },
+    PecCard { emoji: "🛏️", name: "В кровать", speak_text: "В кровать" },
 ];
 
 /// Состояние раздела
 struct State {
     category: Category,
-    /// Полоса фразы «Я хочу...»: индексы карточек текущей категории (до 2)
+    /// Полоса фразы «Я хочу...»: индексы карточек текущей категории (до 3)
     phrase: Vec<usize>,
     /// Индекс карточки, подсвеченной зелёным контуром (момент нажатия)
     highlight: Option<(usize, f64)>,
@@ -78,8 +125,8 @@ struct State {
 pub struct PecsApp {
     ctx: CanvasRenderingContext2d,
     state: State,
-    /// Сжатие карточек при клике (8 карточек в сетке)
-    btn_press: [f64; 8],
+    /// Сжатие карточек при клике (12 карточек + 2 служебные кнопки 🔊/🧹)
+    btn_press: [f64; 14],
     last_frame_ms: f64,
 
     /// Запрос возврата в меню / +1 к счёту (обрабатывает внешний App)
@@ -99,7 +146,7 @@ impl PecsApp {
                 phrase: Vec::new(),
                 highlight: None,
             },
-            btn_press: [0.0; 8],
+            btn_press: [0.0; 14],
             last_frame_ms: js_sys::Date::now(),
             menu_requested: false,
             score_bump_requested: false,
@@ -107,23 +154,27 @@ impl PecsApp {
         })
     }
 
-    /// Карточки текущей категории
-    fn cards(&self) -> &'static [PecCard; 8] {
+    /// Карточки текущей категории (12 штук)
+    fn cards(&self) -> &'static [PecCard; 12] {
         match self.state.category {
             Category::Basic => &BASIC_CARDS,
-            Category::FoodActivities => &FOOD_CARDS,
+            Category::Food => &FOOD_CARDS,
+            Category::Activities => &ACTIVITIES_CARDS,
+            Category::PeoplePlaces => &PEOPLE_PLACES_CARDS,
         }
     }
 
     // ---------- Геометрия ----------
 
-    /// Сетка карточек 2 колонки × 4 ряда под полосой фразы (y=196..536):
-    /// w=188, h=76, отступы 11px; ряды y=196/283/370/457 — конец 533.
+    /// Сетка карточек 3 колонки × 4 ряда под полосой фразы (y=194..678):
+    /// bw=122, bh=112, отступ 11px; x=16/149/282, y=194/315/436/557 —
+    /// строго выше холмов травы и жетонной доски (y=786).
     fn card_rect(i: usize) -> (f64, f64, f64, f64) {
-        let col = i % 2;
-        let row = i / 2;
-        let x = if col == 0 { 16.0 } else { 216.0 };
-        (x, 196.0 + row as f64 * 87.0, 188.0, 76.0)
+        let col = i % 3;
+        let row = i / 3;
+        let x = 16.0 + col as f64 * 133.0;
+        let y = 194.0 + row as f64 * 121.0;
+        (x, y, 122.0, 112.0)
     }
 
     /// Полоса фразы «Я хочу...» сверху (y=126..182, x=16..404)
@@ -170,9 +221,17 @@ impl PecsApp {
             return;
         }
 
-        // Сегментированный переключатель категорий
-        for (i, cat) in [Category::Basic, Category::FoodActivities].iter().enumerate() {
-            let (bx, by, bw, bh) = segmented_rect(i, 2);
+        // Сегментированный переключатель категорий (4 вкладки)
+        for (i, cat) in [
+            Category::Basic,
+            Category::Food,
+            Category::Activities,
+            Category::PeoplePlaces,
+        ]
+        .iter()
+        .enumerate()
+        {
+            let (bx, by, bw, bh) = segmented_rect(i, 4);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 if self.state.category != *cat {
                     self.state.category = *cat;
@@ -187,7 +246,7 @@ impl PecsApp {
         // Кнопка озвучки всей фразы 🔊 — всегда озвучивает (коммуникатор)
         let (sx, sy, sw, sh) = Self::speak_btn_rect();
         if point_in_rect(x, y, sx, sy, sw, sh) {
-            self.btn_press[6] = 1.0;
+            self.btn_press[12] = 1.0;
             self.speak_phrase();
             return;
         }
@@ -195,14 +254,14 @@ impl PecsApp {
         // Кнопка очистки фразы 🧹
         let (cx2, cy2, cw2, ch2) = Self::clear_btn_rect();
         if point_in_rect(x, y, cx2, cy2, cw2, ch2) {
-            self.btn_press[7] = 1.0;
+            self.btn_press[13] = 1.0;
             self.state.phrase.clear();
             self.state.highlight = None;
             return;
         }
 
         // Карточки просьб: нажатие добавляет в полосу фразы и озвучивается
-        for i in 0..8 {
+        for i in 0..12 {
             let (bx, by, bw, bh) = Self::card_rect(i);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 self.btn_press[i] = 1.0;
@@ -213,15 +272,15 @@ impl PecsApp {
     }
 
     /// Нажатие карточки: зелёная подсветка, добавление в полосу фразы
-    /// (до 2 последних) и ВСЕГДА озвучка голосом (коммуникатор — независимо
+    /// (до 3 последних) и ВСЕГДА озвучка голосом (коммуникатор — независимо
     /// от настройки звука в играх).
     fn press_card(&mut self, idx: usize) {
         let card = self.cards()[idx];
         // Подсветка зелёным контуром на 0.8 сек
         self.state.highlight = Some((idx, js_sys::Date::now()));
-        // Добавляем в полосу фразы: до 2 последних (старые вытесняются)
+        // Добавляем в полосу фразы: до 3 последних (старые вытесняются)
         self.state.phrase.push(idx);
-        if self.state.phrase.len() > 2 {
+        if self.state.phrase.len() > 3 {
             self.state.phrase.remove(0);
         }
         // Коммуникатор: озвучка ВСЕГДА, независимо от настройки звука
@@ -238,7 +297,7 @@ impl PecsApp {
         let mut text = String::from("Я хочу ");
         for (i, &idx) in self.state.phrase.iter().enumerate() {
             if i > 0 {
-                text.push_str(" и ");
+                text.push_str(", ");
             }
             text.push_str(cards[idx].speak_text);
         }
@@ -288,7 +347,7 @@ impl PecsApp {
         // Полоса фразы «Я хочу...»
         self.draw_phrase_bar();
 
-        // Сетка карточек 2×4
+        // Сетка карточек 3×4
         self.draw_cards();
 
         // Бейдж общего счёта звёзд
@@ -328,19 +387,21 @@ impl PecsApp {
         let tw = text_width(&ctx, title);
         let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
 
-        // Сегментированный переключатель категорий
+        // Сегментированный переключатель категорий (4 вкладки)
         {
-            let labels = ["Базовые", "Еда и занятия"];
+            let labels = ["Базовые", "Еда", "Занятия", "Люди и места"];
             let active = match self.state.category {
                 Category::Basic => 0,
-                Category::FoodActivities => 1,
+                Category::Food => 1,
+                Category::Activities => 2,
+                Category::PeoplePlaces => 3,
             };
             draw_segmented_control(&ctx, &labels, active);
         }
     }
 
     /// Полоса фразы «Я хочу...» (y=126..182): тактильная карточка-строка с
-    /// добавленными карточками (до 2), кнопка озвучки 🔊 и очистки 🧹
+    /// добавленными карточками (до 3), кнопка озвучки 🔊 и очистки 🧹
     fn draw_phrase_bar(&mut self) {
         let ctx = self.ctx.clone();
         let (bx, by, bw, bh) = Self::phrase_bar_rect();
@@ -383,7 +444,7 @@ impl PecsApp {
 
         // Кнопка озвучки 🔊 (справа в полосе)
         let (sx, sy, sw, sh) = Self::speak_btn_rect();
-        let press = self.btn_press[6];
+        let press = self.btn_press[12];
         ctx.save();
         let _ = ctx.translate(sx + sw / 2.0, sy + sh / 2.0);
         let _ = ctx.scale(1.0 - press * 0.12, 1.0 - press * 0.12);
@@ -400,7 +461,7 @@ impl PecsApp {
 
         // Кнопка очистки 🧹
         let (cx2, cy2, cw2, ch2) = Self::clear_btn_rect();
-        let press = self.btn_press[7];
+        let press = self.btn_press[13];
         ctx.save();
         let _ = ctx.translate(cx2 + cw2 / 2.0, cy2 + ch2 / 2.0);
         let _ = ctx.scale(1.0 - press * 0.12, 1.0 - press * 0.12);
@@ -416,12 +477,13 @@ impl PecsApp {
         ctx.restore();
     }
 
-    /// Сетка карточек просьб 2×4: крупные тактильные карточки с эмодзи и
-    /// подписью; нажатая/подсвеченная — зелёный контур
+    /// Сетка карточек просьб 3×4: крупные тактильные карточки с цветным
+    /// эмодзи сверху и подписью через draw_wrapped_text; нажатая/подсвеченная
+    /// — зелёный контур
     fn draw_cards(&mut self) {
         let ctx = self.ctx.clone();
         let cards = self.cards();
-        for i in 0..8 {
+        for i in 0..12 {
             let (bx, by, bw, bh) = Self::card_rect(i);
             let card = cards[i];
             let press = self.btn_press[i];
@@ -442,13 +504,14 @@ impl PecsApp {
                 ctx.set_line_width(3.5);
                 ctx.stroke();
             }
-            // Эмодзи слева крупно
-            ctx.set_font(&format!("26px {}", EMOJI_FONT));
-            let _ = ctx.fill_text(card.emoji, -bw / 2.0 + 14.0, 10.0);
-            // Подпись справа
+            // Цветной эмодзи сверху крупно (34px)
+            ctx.set_font(&format!("34px {}", EMOJI_FONT));
+            let _ = ctx.fill_text(card.emoji, 0.0, -bh / 2.0 + 46.0);
+            // Подпись через draw_wrapped_text (bold 12px Arial) — длинные
+            // подписи («Хочу кушать», «Люди и места») переносятся аккуратно
             ctx.set_fill_style_str("#263238");
-            ctx.set_font("bold 15px Arial");
-            let _ = ctx.fill_text(card.name, -bw / 2.0 + 56.0, 6.0);
+            ctx.set_font("bold 12px Arial");
+            draw_wrapped_text(&ctx, card.name, 0.0, -bh / 2.0 + 74.0, bw - 16.0, 15.0);
             ctx.restore();
         }
     }

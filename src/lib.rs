@@ -486,6 +486,9 @@ impl App {
     }
 
     fn on_pointer_down(&mut self, x: f64, y: f64) {
+        // Разблокировка TTS при первом касании экрана (iOS Safari / Android
+        // Chrome требуют пользовательского жеста для запуска speechSynthesis)
+        crate::common::unlock_speech();
         // Снимок общего счёта обновляем при каждом нажатии: события внутри
         // игр (озвучка похвалы «серия из 5 шагов») читают его через
         // shared_score_total() — без APP.borrow() (иначе RefCell-панника)

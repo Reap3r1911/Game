@@ -2,7 +2,10 @@
 //! Два режима (segmented_rect сверху):
 //! 1) «Свободная игра» — ребёнок нажимает крупные цветные пластины, слышит
 //!    мягкую ноту (JS-хелпер window.__playNote: синусоида + обертон, attack
-//!    ~15мс, release ~450мс, gain ~0.25) и видит всплывающую ноту/звёздочку;
+//!    ~15мс, release ~450мс, gain ~0.18, жёсткий лимит ноты 0.9с) и видит всплывающую ноту/звёздочку;
+//!    настраиваемый таймер-ограничитель 5с|10с|15с|20с|∞ (по умолчанию 5с):
+//!    при истечении — тишина, «Время игры вышло — тишина 🌿» и «▶ Играть ещё»;
+//!    во время отсчёта — кнопка «⏹ Стоп» (досрочная тишина);
 //! 2) «Повтори мелодию» — приложение проигрывает короткую добрую мелодию
 //!    (3–4 ноты из 11 фрагментов через Shuffle Bag), ребёнок повторяет её
 //!    по памяти. Кнопка «🔊 Послушать ещё раз» всегда доступна; во время
@@ -86,6 +89,31 @@ const MELODIES: [Melody; 11] = [
 const NOTE_MS: f64 = 520.0;
 const NOTE_GAP_MS: f64 = 180.0;
 
+/// Опции таймера-ограничителя «Свободная игра»: (подпись, секунд; None = ∞)
+const TIMER_OPTIONS: [(&str, Option<f64>); 5] = [
+    ("5с", Some(5.0)),
+    ("10с", Some(10.0)),
+    ("15с", Some(15.0)),
+    ("20с", Some(20.0)),
+    ("∞", None),
+];
+
+/// Прямоугольник кнопки i-й опции таймера (ряд y=124..156, 5 кнопок)
+fn timer_rect(i: usize) -> (f64, f64, f64, f64) {
+    let gw = (388.0 - 4.0 * 4.0) / 5.0; // 74.4
+    (16.0 + i as f64 * (gw + 4.0), 124.0, gw, 32.0)
+}
+
+/// Прямоугольник кнопки «▶ Играть ещё» (появляется после истечения таймера)
+fn play_again_rect() -> (f64, f64, f64, f64) {
+    (16.0, 124.0, 388.0, 32.0)
+}
+
+/// Прямоугольник кнопки «⏹ Стоп» (рядом с прогрессом, пока идёт отсчёт)
+fn timer_stop_rect() -> (f64, f64, f64, f64) {
+    (310.0, 158.0, 94.0, 28.0)
+}
+
 // ---------- Состояние приложения ----------
 
 struct State {
@@ -95,6 +123,17 @@ struct State {
     // --- Свободная игра ---
     /// Всплывающая нота: (индекс ноты, момент появления мс)
     popup: Option<(usize, f64)>,
+    /// Таймер-ограничитель звучания: индекс опции в TIMER_OPTIONS
+    /// (0..4 = 5с, 10с, 15с, 20с, ∞; по умолчанию 5с)
+    timer_limit: usize,
+    /// Осталось секунд текущего отрезка игры (None — отсчёт не идёт)
+    timer_remaining: Option<f64>,
+    /// Момент старта текущего отрезка (мс)
+    timer_started_at: f64,
+    /// Таймер истёк: тишина, кнопка «▶ Играть ещё»
+    timer_expired: bool,
+    /// Момент истечения таймера (мс) — пауза 0.8с перед новой партией по пластине
+    timer_expired_at: f64,
     // --- Повтори мелодию ---
     /// Индекс текущей мелодии в MELODIES
     melody_idx: usize,
@@ -130,6 +169,11 @@ impl State {
             mode: 0,
             score: 0,
             popup: None,
+            timer_limit: 0,
+            timer_remaining: None,
+            timer_started_at: 0.0,
+            timer_expired: false,
+            timer_expired_at: 0.0,
             melody_idx: 0,
             deck: Vec::new(),
             last_melody: None,
@@ -296,6 +340,9 @@ impl MusicApp {
 
         self.draw_header();
         self.draw_mode_switcher();
+        if self.state.mode == 0 {
+            self.draw_timer_controls();
+        }
         self.draw_xylophone();
         if self.state.mode == 1 {
             self.draw_listen_button();
@@ -430,6 +477,64 @@ impl MusicApp {
                 let tw = text_width(&ctx, name);
                 let _ = ctx.fill_text(name, cx - tw / 2.0 + 10.0, cy);
                 ctx.restore();
+            }
+        }
+    }
+
+    /// Таймер-ограничитель «Свободная игра»: ряд 5с|10с|15с|20с|∞,
+    /// при отсчёте — плавная полоска прогресса + кнопка «⏹ Стоп» рядом;
+    /// при истечении — кнопка «▶ Играть ещё» на месте ряда.
+    fn draw_timer_controls(&mut self) {
+        let ctx = self.ctx.clone();
+        if self.state.timer_expired {
+            // Тишина после истечения: спокойная кнопка возврата к игре
+            let (bx, by, bw, bh) = play_again_rect();
+            draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#e8f5e9", "#66bb6a");
+            ctx.set_fill_style_str("#2e7d32");
+            ctx.set_font(&format!("bold 16px {}", EMOJI_FONT));
+            let label = "▶ Играть ещё";
+            let tw = text_width(&ctx, label);
+            let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 6.0);
+            return;
+        }
+        // Ряд выбора длительности звучания
+        for (i, (label, _)) in TIMER_OPTIONS.iter().enumerate() {
+            let (bx, by, bw, bh) = timer_rect(i);
+            let active = self.state.timer_limit == i;
+            draw_tactile_card(
+                &ctx, bx, by, bw, bh, 10.0,
+                if active { "#bbdefb" } else { "#ffffff" },
+                if active { "#64b5f6" } else { "#cfd8dc" },
+            );
+            ctx.set_fill_style_str(if active { "#0d47a1" } else { "#546e7a" });
+            ctx.set_font("bold 15px Arial");
+            let tw = text_width(&ctx, label);
+            let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        }
+        // Прогресс текущего отрезка: зелёный → мягкий жёлтый по мере расхода
+        if let Some(remaining) = self.state.timer_remaining {
+            if let Some(limit) = TIMER_OPTIONS[self.state.timer_limit].1 {
+                let frac = (remaining / limit).clamp(0.0, 1.0);
+                // Интерполяция цвета: #66bb6a (осталось много) → #ffee58 (мало)
+                let mix = |a: f64, b: f64| (a + (b - a) * (1.0 - frac)) as u8;
+                let color = format!("#{:02x}{:02x}{:02x}", mix(102.0, 255.0), mix(187.0, 232.0), mix(106.0, 88.0));
+                let (tx, ty, tw, th) = (16.0, 162.0, 288.0, 8.0);
+                ctx.set_fill_style_str("#eceff1");
+                ctx.begin_path();
+                round_rect(&ctx, tx, ty, tw, th, 4.0);
+                ctx.fill();
+                ctx.set_fill_style_str(&color);
+                ctx.begin_path();
+                round_rect(&ctx, tx, ty, (tw * frac).max(8.0), th, 4.0);
+                ctx.fill();
+                // «⏹ Стоп» — остановить звук досрочно в любой момент
+                let (sx, sy, sw, sh) = timer_stop_rect();
+                draw_tactile_card(&ctx, sx, sy, sw, sh, 10.0, "#ffe0b2", "#ffb74d");
+                ctx.set_fill_style_str("#e65100");
+                ctx.set_font(&format!("bold 13px {}", EMOJI_FONT));
+                let label = "⏹ Стоп";
+                let tw2 = text_width(&ctx, label);
+                let _ = ctx.fill_text(label, sx + (sw - tw2) / 2.0, sy + sh / 2.0 + 5.0);
             }
         }
     }
@@ -589,6 +694,46 @@ impl MusicApp {
             }
         }
 
+        // Таймер-ограничитель (только «Свободная игра»)
+        if self.state.mode == 0 {
+            if self.state.timer_expired {
+                // «▶ Играть ещё»: новый отрезок на выбранное время
+                let (bx, by, bw, bh) = play_again_rect();
+                if point_in_rect(x, y, bx, by, bw, bh) {
+                    self.start_free_timer();
+                    return;
+                }
+            } else {
+                // Ряд 5с|10с|15с|20с|∞ — смена лимита (идёт отсчёт — сбрасываем)
+                for i in 0..TIMER_OPTIONS.len() {
+                    let (bx, by, bw, bh) = timer_rect(i);
+                    if point_in_rect(x, y, bx, by, bw, bh) {
+                        self.state.timer_limit = i;
+                        self.state.timer_remaining = None;
+                        self.state.timer_expired = false;
+                        crate::common::stop_sound();
+                        let label = TIMER_OPTIONS[i].0;
+                        if TIMER_OPTIONS[i].1.is_some() {
+                            self.set_message(&format!("Время игры: {} секунд", label.trim_end_matches('с')));
+                        } else {
+                            self.set_message("Время игры: без лимита");
+                        }
+                        return;
+                    }
+                }
+                // «⏹ Стоп» — остановить звук досрочно, сбросить отсчёт
+                if let Some(_) = self.state.timer_remaining {
+                    let (sx, sy, sw, sh) = timer_stop_rect();
+                    if point_in_rect(x, y, sx, sy, sw, sh) {
+                        crate::common::stop_sound();
+                        self.state.timer_remaining = None;
+                        self.set_message("Тишина 🌿");
+                        return;
+                    }
+                }
+            }
+        }
+
         // Пластины металлофона
         for i in 0..8 {
             let (px, py, pw, ph) = plate_rect(i);
@@ -609,8 +754,30 @@ impl MusicApp {
         self.state.pressed_plate = Some((i, now));
     }
 
-    /// Свободная игра: нота + всплывающая звёздочка с названием ноты
+    /// Старт нового отрезка игры на выбранное время (по умолчанию 5с)
+    fn start_free_timer(&mut self) {
+        self.state.timer_expired = false;
+        self.state.timer_remaining = TIMER_OPTIONS[self.state.timer_limit].1;
+        if self.state.timer_remaining.is_some() {
+            self.state.timer_started_at = js_sys::Date::now();
+        }
+    }
+
+    /// Свободная игра: нота + всплывающая звёздочка с названием ноты.
+    /// Таймер: первый тап запускает отсчёт; после истечения — пауза 0.8с,
+    /// затем следующий тап запускает новый отрезок на выбранное время.
     fn free_play(&mut self, note_idx: usize) {
+        if self.state.timer_expired {
+            let now = js_sys::Date::now();
+            if now - self.state.timer_expired_at < 800.0 {
+                return; // пауза 0.8с после истечения — тишина
+            }
+            self.start_free_timer();
+        } else if self.state.timer_remaining.is_none()
+            && TIMER_OPTIONS[self.state.timer_limit].1.is_some()
+        {
+            self.start_free_timer();
+        }
         self.play_note(note_idx);
         self.state.popup = Some((note_idx, js_sys::Date::now()));
         // Мягкая озвучка названия ноты (если включена)
@@ -673,6 +840,27 @@ impl MusicApp {
         let _dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
         self.last_frame_ms = now_ms;
 
+        // Таймер-ограничитель «Свободная игры»: обратный отсчёт и тишина
+        // при истечении (timer_remaining <= 0.0)
+        if self.state.mode == 0 {
+            if let (Some(limit), Some(_)) = (
+                TIMER_OPTIONS[self.state.timer_limit].1,
+                self.state.timer_remaining,
+            ) {
+                let remaining = limit - (now_ms - self.state.timer_started_at) / 1000.0;
+                if remaining <= 0.0 {
+                    self.state.timer_remaining = None;
+                    self.state.timer_expired = true;
+                    self.state.timer_expired_at = now_ms;
+                    crate::common::stop_sound();
+                    self.state.message = Some("Время игры вышло — тишина 🌿".to_string());
+                    self.state.msg_until = None;
+                } else {
+                    self.state.timer_remaining = Some(remaining);
+                }
+            }
+        }
+
         // Проигрывание примера мелодии (фаза 1): по очереди подсвечиваем
         // и звучат ноты; после последней ноты — переход к повтору ребёнка
         if self.state.mode == 1 && self.state.phase == 1 {
@@ -729,8 +917,11 @@ impl MusicApp {
     /// Отладочная информация
     pub fn debug_info(&self) -> String {
         format!(
-            "mode={}|melody={}|phase={}|pos={}/{}|score={}|msg={}",
+            "mode={}|timer={}|remaining={:?}|expired={}|melody={}|phase={}|pos={}/{}|score={}|msg={}",
             self.state.mode,
+            TIMER_OPTIONS[self.state.timer_limit].0,
+            self.state.timer_remaining,
+            self.state.timer_expired,
             MELODIES[self.state.melody_idx].title,
             self.state.phase,
             self.state.repeat_pos,

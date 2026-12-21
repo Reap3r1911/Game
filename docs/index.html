@@ -86,7 +86,7 @@
     <input id="coloring-file-input" type="file" accept="image/*" style="display:none">
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000706';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000707';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -437,7 +437,10 @@
             const ctx = ensureAudio();
             if (!ctx || !freq) return;
             try {
-                const dur = Math.max(120, (durationMs || 600) / 1000);
+                // Жёсткий лимит одной ноты: ни при каких параметрах
+                // осциллятор не звучит дольше 0.9 с (ниже — 0.12 с)
+                const safeDur = Math.min(Math.max(durationMs || 450, 120), 900);
+                const dur = safeDur / 1000;
                 const now = ctx.currentTime;
 
                 // 1) Anti-stacking: та же частота ещё звучит — затушить

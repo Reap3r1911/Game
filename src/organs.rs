@@ -280,7 +280,7 @@ impl OrgansApp {
 
         // Голова (центр 244 — строго ниже вопроса y=195 и переключателя y=135..175)
         ctx.begin_path();
-        let _ = ctx.arc(210.0, 244.0, 38.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.arc(210.0, 244.0, 34.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
@@ -288,55 +288,55 @@ impl OrgansApp {
         ctx.stroke();
 
         // Простой ровный детский силуэт в стиле плоской иллюстрации:
-        // шея -> скруглённые плечи -> ровный торс с плавными боками,
+        // шея -> широкие скруглённые плечи -> просторный торс (x=138..282),
         // две опущенные вдоль тела ручки с округлыми кистями,
         // две ровные параллельные ножки со скруглённым низом.
         ctx.begin_path();
         // Старт: левый край шеи
         ctx.move_to(198.0, 276.0);
         // Шея -> левое плечо (скругление)
-        ctx.bezier_curve_to(190.0, 280.0, 178.0, 284.0, 168.0, 292.0);
+        ctx.bezier_curve_to(190.0, 280.0, 174.0, 283.0, 162.0, 290.0);
         // Плечо -> верх левой руки
-        ctx.bezier_curve_to(160.0, 298.0, 156.0, 306.0, 155.0, 316.0);
+        ctx.bezier_curve_to(152.0, 296.0, 146.0, 306.0, 144.0, 318.0);
         // Внешняя линия левой руки (ровная, вниз)
-        ctx.line_to(152.0, 420.0);
+        ctx.line_to(138.0, 420.0);
         // Округлая кисть левой руки
-        ctx.bezier_curve_to(150.0, 436.0, 156.0, 446.0, 164.0, 446.0);
-        ctx.bezier_curve_to(172.0, 446.0, 177.0, 436.0, 176.0, 420.0);
+        ctx.bezier_curve_to(136.0, 436.0, 142.0, 446.0, 151.0, 446.0);
+        ctx.bezier_curve_to(160.0, 446.0, 165.0, 436.0, 164.0, 420.0);
         // Внутренняя линия левой руки (вверх к подмышке)
-        ctx.line_to(175.0, 330.0);
-        // Подмышка -> плавный левый бок туловища (без резких изгибов)
-        ctx.bezier_curve_to(172.0, 360.0, 170.0, 400.0, 172.0, 440.0);
-        ctx.bezier_curve_to(173.0, 470.0, 175.0, 490.0, 178.0, 505.0);
+        ctx.line_to(163.0, 330.0);
+        // Подмышка -> плавный левый бок туловища (широкий, x~142)
+        ctx.bezier_curve_to(140.0, 360.0, 138.0, 400.0, 140.0, 440.0);
+        ctx.bezier_curve_to(141.0, 470.0, 143.0, 490.0, 146.0, 505.0);
         // Внешняя линия левой ноги (ровная параллельная)
-        ctx.line_to(176.0, 560.0);
+        ctx.line_to(156.0, 560.0);
         // Скруглённый низ левой ножки
-        ctx.bezier_curve_to(175.0, 578.0, 182.0, 588.0, 192.0, 588.0);
-        ctx.bezier_curve_to(202.0, 588.0, 208.0, 578.0, 207.0, 560.0);
+        ctx.bezier_curve_to(155.0, 578.0, 164.0, 588.0, 176.0, 588.0);
+        ctx.bezier_curve_to(188.0, 588.0, 196.0, 578.0, 195.0, 560.0);
         // Внутренняя линия левой ноги (вверх к центру)
-        ctx.line_to(206.0, 512.0);
+        ctx.line_to(194.0, 512.0);
         // Низ живота (centre)
-        ctx.line_to(214.0, 512.0);
+        ctx.line_to(226.0, 512.0);
         // Внутренняя линия правой ноги (вниз)
-        ctx.line_to(213.0, 560.0);
+        ctx.line_to(225.0, 560.0);
         // Скруглённый низ правой ножки
-        ctx.bezier_curve_to(212.0, 578.0, 218.0, 588.0, 228.0, 588.0);
-        ctx.bezier_curve_to(238.0, 588.0, 245.0, 578.0, 244.0, 560.0);
+        ctx.bezier_curve_to(224.0, 578.0, 232.0, 588.0, 244.0, 588.0);
+        ctx.bezier_curve_to(256.0, 588.0, 265.0, 578.0, 264.0, 560.0);
         // Внешняя линия правой ноги (вверх)
-        ctx.line_to(242.0, 505.0);
-        // Правый бок туловища (симметрично левому)
-        ctx.bezier_curve_to(245.0, 490.0, 247.0, 470.0, 248.0, 440.0);
-        ctx.bezier_curve_to(250.0, 400.0, 248.0, 360.0, 245.0, 330.0);
+        ctx.line_to(274.0, 505.0);
+        // Правый бок туловища (симметрично левому, x~282)
+        ctx.bezier_curve_to(277.0, 490.0, 279.0, 470.0, 280.0, 440.0);
+        ctx.bezier_curve_to(282.0, 400.0, 280.0, 360.0, 257.0, 330.0);
         // Подмышка -> внутренняя линия правой руки (вниз)
-        ctx.line_to(244.0, 420.0);
+        ctx.line_to(256.0, 420.0);
         // Округлая кисть правой руки
-        ctx.bezier_curve_to(243.0, 436.0, 248.0, 446.0, 256.0, 446.0);
-        ctx.bezier_curve_to(264.0, 446.0, 270.0, 436.0, 268.0, 420.0);
+        ctx.bezier_curve_to(255.0, 436.0, 260.0, 446.0, 269.0, 446.0);
+        ctx.bezier_curve_to(278.0, 446.0, 284.0, 436.0, 282.0, 420.0);
         // Внешняя линия правой руки (вверх)
-        ctx.line_to(265.0, 316.0);
+        ctx.line_to(276.0, 318.0);
         // Плечо -> шея (скругление)
-        ctx.bezier_curve_to(264.0, 306.0, 260.0, 298.0, 252.0, 292.0);
-        ctx.bezier_curve_to(242.0, 284.0, 230.0, 280.0, 222.0, 276.0);
+        ctx.bezier_curve_to(274.0, 306.0, 268.0, 296.0, 258.0, 290.0);
+        ctx.bezier_curve_to(246.0, 283.0, 230.0, 280.0, 222.0, 276.0);
         // Замыкаем контур по линии шеи
         ctx.close_path();
         ctx.set_fill_style_str(body);
@@ -386,12 +386,12 @@ impl OrgansApp {
             dash.push(&JsValue::from_f64(5.0));
             let _ = ctx.set_line_dash(&dash);
             if organ.icon == IconKind::Kidneys {
-                // Почки: два слота по бокам поясницы, в каждом — ОДНА фасолина
+                // Почки: два слота по бокам поясницы (±28), в каждом — ОДНА почка
                 ctx.begin_path();
-                let _ = ctx.ellipse(-26.0, 0.0, 18.0, 24.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.ellipse(-28.0, 0.0, 18.0, 24.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
                 ctx.begin_path();
-                let _ = ctx.ellipse(26.0, 0.0, 18.0, 24.0, -0.15, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.ellipse(28.0, 0.0, 18.0, 24.0, -0.15, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
             } else if organ.icon == IconKind::Lungs {
                 // Лёгкие: один общий широкий горизонтальный овал в грудной клетке
@@ -407,8 +407,8 @@ impl OrgansApp {
             ctx.set_global_alpha(0.35);
             if organ.icon == IconKind::Kidneys {
                 // В каждом боковом слоте — ровно ОДНА почка (правая зеркальная)
-                self.draw_organ_icon(assets, IconKind::Kidneys, -26.0, 0.0, 34.0, false);
-                self.draw_organ_icon(assets, IconKind::Kidneys, 26.0, 0.0, 34.0, true);
+                self.draw_organ_icon(assets, IconKind::Kidneys, -28.0, 0.0, 34.0, false);
+                self.draw_organ_icon(assets, IconKind::Kidneys, 28.0, 0.0, 34.0, true);
             } else {
                 self.draw_organ_icon(assets, organ.icon, 0.0, 0.0, organ.r * 1.7, false);
             }
@@ -642,10 +642,10 @@ impl OrgansApp {
                 ctx.restore();
             }
             if organ.icon == IconKind::Kidneys {
-                // Почки: две отдельные иконки kidney.svg на пояснице,
+                // Почки: две отдельные иконки kidney.svg на пояснице (±28),
                 // правая — зеркально отражённая (scale(-1, 1))
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 26.0, organ.cy, 38.0, false);
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 26.0, organ.cy, 38.0, true);
+                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 28.0, organ.cy, 38.0, false);
+                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 28.0, organ.cy, 38.0, true);
             } else {
                 // Остальные органы: мягкий овал-подложка цвета органа + SVG сверху
                 ctx.begin_path();

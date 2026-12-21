@@ -64,8 +64,14 @@
          родителям при открытии на телефоне; обновляется из JS) -->
     <div id="tts-status" style="position:fixed;left:0;right:0;bottom:2px;text-align:center;font:10px Arial,sans-serif;color:#9e9e9e;pointer-events:none;z-index:10;"></div>
 
+    <!-- Оффскрин-канвас пазлов: встроенные картинки рисует в него Rust,
+         пользовательское фото JS обрезает сюда (cover 300x300). Скрыт. -->
+    <canvas id="puzzle-source-canvas" width="300" height="300" style="display:none"></canvas>
+    <!-- Скрытый выбор файла для кнопки «📷 Своё фото» в разделе «Пазлы» -->
+    <input id="puzzle-file-input" type="file" accept="image/*" style="display:none">
+
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000300';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000700';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -247,6 +253,131 @@
         // канваса и гарантированно в контексте доверенного жеста
         window.addEventListener('touchend', unlockTts, { capture: true, passive: true });
         window.addEventListener('click', unlockTts, { capture: true, passive: true });
+
+        // ---------- «📷 Своё фото» для пазлов ----------
+        // Rust вызывает __pickPuzzleImage() по нажатию кнопки; выбор файла —
+        // здесь (чистый JS): FileReader + new Image(), обрезка cover по центру
+        // на puzzle-source-canvas 300x300, затем флаг __puzzleCustomReady=true,
+        // который Rust подхватывает в тике и сбрасывает в false.
+        window.__pickPuzzleImage = function () {
+            const input = document.getElementById('puzzle-file-input');
+            if (input) input.click();
+        };
+        (function () {
+            const input = document.getElementById('puzzle-file-input');
+            if (!input) return;
+            input.addEventListener('change', function () {
+                const file = input.files && input.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = function () {
+                    const img = new Image();
+                    img.onload = function () {
+                        const cv = document.getElementById('puzzle-source-canvas');
+                        if (!cv) return;
+                        const ctx = cv.getContext('2d');
+                        // Обрезка cover: заполняем 300x300 с центрированием
+                        const scale = Math.max(300 / img.width, 300 / img.height);
+                        const w = img.width * scale;
+                        const h = img.height * scale;
+                        ctx.clearRect(0, 0, 300, 300);
+                        ctx.drawImage(img, (300 - w) / 2, (300 - h) / 2, w, h);
+                        window.__puzzleCustomReady = true;
+                    };
+                    img.src = reader.result;
+                };
+                reader.readAsDataURL(file);
+                // Разрешаем повторный выбор того же файла
+                input.value = '';
+            });
+        })();
+
+        // ---------- Мягкий металлофон: встроенный Web Audio API ----------
+        // Спокойный тёплый звук для детей с РАС: мягкая синусоида + тихий
+        // обертон на октаву выше, плавное нарастание (attack ~15мс) и долгое
+        // затухание (release ~450мс), умеренная громкость (gain ~0.25).
+        // Никаких внешних mp3-файлов — всё синтезируется на лету.
+        let audioCtx = null;
+        // Счётчик активных осцилляторов металлофона (для __appStopSound)
+        let activeOscillators = 0;
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) return null;
+                try { audioCtx = new AC(); } catch (e) { return null; }
+            }
+            // Мобильные браузеры «засыпают» AudioContext — будим из жеста
+            if (audioCtx.state === 'suspended') {
+                try { audioCtx.resume(); } catch (e) {}
+            }
+            return audioCtx;
+        }
+
+        // Проиграть ноту: freq — частота в Гц, durationMs — длительность.
+        // Rust вызывает window.__playNote(freq, durationMs) при нажатии
+        // пластины металлофона; если звук выключен (app_settings.sound_enabled),
+        // Rust не вызывает этот хелпер вовсе.
+        window.__playNote = function (freq, durationMs) {
+            const ctx = ensureAudio();
+            if (!ctx || !freq) return;
+            try {
+                const dur = Math.max(120, (durationMs || 600) / 1000);
+                const now = ctx.currentTime;
+
+                // Основной тон: мягкая синусоида с плавной огибающей
+                const osc = ctx.createOscillator();
+                osc.type = 'sine';
+                osc.frequency.value = freq;
+
+                // Тихий обертон на октаву выше (тепло металлофона)
+                const overtone = ctx.createOscillator();
+                overtone.type = 'sine';
+                overtone.frequency.value = freq * 2;
+                const oGain = ctx.createGain();
+                oGain.gain.value = 0.18;
+
+                // Общая огибающая: attack ~15мс, sustain, release ~450мс
+                const master = ctx.createGain();
+                master.gain.setValueAtTime(0.0001, now);
+                master.gain.exponentialRampToValueAtTime(0.25, now + 0.015);
+                master.gain.setValueAtTime(0.25, now + dur * 0.55);
+                master.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.45);
+
+                osc.connect(master);
+                overtone.connect(oGain);
+                oGain.connect(master);
+                master.connect(ctx.destination);
+
+                // Удержание master-gain для __appStopSound (глушение всех нот)
+                window.__musicMaster = master;
+                activeOscillators += 2;
+                osc.onended = function () { activeOscillators -= 1; };
+                overtone.onended = function () { activeOscillators -= 1; };
+
+                osc.start(now);
+                overtone.start(now);
+                const stopAt = now + dur + 0.5;
+                osc.stop(stopAt);
+                overtone.stop(stopAt);
+            } catch (e) {
+                // Звук — не критичен для игры: тихо игнорируем ошибки
+            }
+        };
+
+        // Остановить все звучащие ноты металлофона (вызывается Rust при
+        // выходе в меню и закрытии модалки «?», чтобы звук не продолжал
+        // звучать поверх других экранов — РАС-стандарт)
+        window.__appStopSound = function () {
+            if (!audioCtx) return;
+            try {
+                // Глушим последний master-gain и все активные осцилляторы
+                const now = audioCtx.currentTime;
+                if (window.__musicMaster) {
+                    window.__musicMaster.gain.cancelScheduledValues(now);
+                    window.__musicMaster.gain.setValueAtTime(0.0001, now);
+                }
+            } catch (e) {}
+        };
 
         async function main() {
             await init();

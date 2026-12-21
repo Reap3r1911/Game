@@ -72,7 +72,8 @@ pub const CANVAS_H: f64 = 810.0;
 // Башня
 pub const TOWER_CX: f64 = 210.0; // центр по X
 pub const TOWER_TOP: f64 = 242.0; // низ крыши (верх башни) — опущено, чтобы между строкой задания (y=158) и колокольчиком на шпиле был свободный зазор
-pub const TOWER_BOTTOM: f64 = 668.0; // низ башни
+#[allow(dead_code)]
+pub const TOWER_BOTTOM: f64 = 668.0; // низ башни (легаси: корпус продлён до y=735)
 pub const TOWER_HW: f64 = 130.0; // половина ширины башни
 pub const ROOF_H: f64 = 58.0;
 

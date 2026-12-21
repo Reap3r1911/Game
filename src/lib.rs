@@ -18,6 +18,9 @@ mod emotions;
 mod pecs;
 mod odd_one_out;
 mod concepts;
+mod coloring;
+mod puzzles;
+mod music;
 
 use common::{Assets, Cloud, Rng, Settings, Spring, CANVAS_H, CANVAS_W};
 
@@ -38,6 +41,12 @@ pub enum Screen {
     OddOne(odd_one_out::OddOneOutApp),
     /// «Понятия и сравнение» — базовые понятия и противоположности (Блок C ч.2)
     Concepts(concepts::ConceptsApp),
+    /// «Раскраска» — спокойная творческая зона (котята, овечки, динозаврики)
+    Coloring(coloring::ColoringApp),
+    /// «Пазлы» — спокойный пазл без фрустрации (встроенные картинки + своё фото)
+    Puzzles(puzzles::PuzzlesApp),
+    /// «Музыка» — радужный металлофон и игра «Повтори мелодию»
+    Music(music::MusicApp),
 }
 
 /// Общий счётчик звёзд (localStorage) — виден во всех экранах
@@ -302,6 +311,36 @@ impl App {
                         go_menu = true;
                     }
                 }
+                Screen::Coloring(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
+                Screen::Puzzles(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
+                Screen::Music(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
                 Screen::Menu => {}
             }
         }
@@ -433,6 +472,36 @@ impl App {
                     menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::Concepts(app) => concepts_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::Coloring(app) => coloring_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::Puzzles(app) => puzzles_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::Music(app) => music_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -581,6 +650,36 @@ impl App {
                     settings: &mut self.settings,
                     menu_scroll_y: self.menu_scroll_y,
                 }),
+                Screen::Coloring(app) => coloring_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::Puzzles(app) => puzzles_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::Music(app) => music_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
             }
         }
     }
@@ -719,6 +818,33 @@ impl App {
                         self.draw();
                     }
                 }
+                Screen::Coloring(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
+                Screen::Puzzles(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
+                Screen::Music(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
             }
         }
         if let Some(s) = new_screen {
@@ -754,6 +880,9 @@ impl App {
             Screen::Pecs(app) => app.on_mouse_move(x, y),
             Screen::OddOne(app) => app.on_mouse_move(x, y),
             Screen::Concepts(app) => app.on_mouse_move(x, y),
+            Screen::Coloring(app) => app.on_mouse_move(x, y),
+            Screen::Puzzles(app) => app.on_mouse_move(x, y),
+            Screen::Music(app) => app.on_mouse_move(x, y),
         }
     }
 
@@ -785,6 +914,9 @@ impl App {
             Screen::Pecs(app) => app.on_mouse_up(),
             Screen::OddOne(app) => app.on_mouse_up(),
             Screen::Concepts(app) => app.on_mouse_up(),
+            Screen::Coloring(app) => app.on_mouse_up(),
+            Screen::Puzzles(app) => app.on_mouse_up(),
+            Screen::Music(app) => app.on_mouse_up(),
         }
     }
 }
@@ -887,6 +1019,30 @@ fn concepts_tick(app: &mut concepts::ConceptsApp, shared: &mut SharedRef) {
     app.tick_with(shared);
 }
 
+fn coloring_draw(app: &mut coloring::ColoringApp, shared: &mut SharedRef) {
+    app.draw_with(shared);
+}
+
+fn coloring_tick(app: &mut coloring::ColoringApp, shared: &mut SharedRef) {
+    app.tick_with(shared);
+}
+
+fn puzzles_draw(app: &mut puzzles::PuzzlesApp, shared: &mut SharedRef) {
+    app.draw_with(shared);
+}
+
+fn puzzles_tick(app: &mut puzzles::PuzzlesApp, shared: &mut SharedRef) {
+    app.tick_with(shared);
+}
+
+fn music_draw(app: &mut music::MusicApp, shared: &mut SharedRef) {
+    app.draw_with(shared);
+}
+
+fn music_tick(app: &mut music::MusicApp, shared: &mut SharedRef) {
+    app.tick_with(shared);
+}
+
 // ---------- Модуль меню ----------
 mod menu {
     use super::*;
@@ -909,23 +1065,29 @@ mod menu {
         OddOne,
         /// «Понятия» — два контрастных круга со стрелками (сравнение)
         Concepts,
+        /// «Раскраска» — кисточка с каплей краски (творческая зона)
+        Coloring,
+        /// «Пазлы» — пазл из четырёх кусочков (собери картинку)
+        Puzzles,
+        /// «Музыка» — радужный металлофон (ноты До..До²)
+        Music,
     }
 
     /// Прямоугольники карточек-игр в меню: широкие карточки в 2 колонки
-    /// (11 разделов, по 6/5 в колонке). x=16/216, w=188, h=98, шаг Y=108,
-    /// старт y=114. Колонка/ряд: col*6+row. Список прокручивается
+    /// (14 разделов, ровно по 7/7 в колонке). x=16/216, w=188, h=98,
+    /// шаг Y=108, старт y=114. Колонка/ряд: col*7+row. Список прокручивается
     /// вертикально (menu_scroll_y), координаты хитбоксов учитывают прокрутку.
     fn card_rect(idx: usize) -> (f64, f64, f64, f64) {
-        let col = idx / 6;
-        let row = idx % 6;
+        let col = idx / 7;
+        let row = idx % 7;
         let x = 16.0 + col as f64 * 200.0;
         (x, 114.0 + row as f64 * 108.0, 188.0, 98.0)
     }
 
-    /// Максимальная прокрутка списка карточек: нижний ряд (конец y=758 в
+    /// Максимальная прокрутка списка карточек: нижний ряд (конец y=866 в
     /// непрокрученном состоянии) поднимается выше холмов травы (~y=640).
     pub fn max_scroll() -> f64 {
-        130.0
+        238.0
     }
 
     /// Кнопки-переключатели настроек в главном меню — строка под App Bar
@@ -1004,6 +1166,9 @@ mod menu {
         draw_card(ctx.clone(), card_rect(8), "#e8f5e9", "#00695c", CardIcon::Speech, "Карточки просьб", "Сказать что нужно");
         draw_card(ctx.clone(), card_rect(9), "#fff8e1", "#ef6c00", CardIcon::OddOne, "Что лишнее?", "Найди лишний предмет");
         draw_card(ctx.clone(), card_rect(10), "#e8eaf6", "#303f9f", CardIcon::Concepts, "Понятия", "Большой и маленький");
+        draw_card(ctx.clone(), card_rect(11), "#fce4ec", "#ad1457", CardIcon::Coloring, "Раскраска", "Котята и динозавры");
+        draw_card(ctx.clone(), card_rect(12), "#e0f2f1", "#00695c", CardIcon::Puzzles, "Пазлы", "Собери картинку");
+        draw_card(ctx.clone(), card_rect(13), "#fff3e0", "#ef6c00", CardIcon::Music, "Музыка", "Металлофон и ноты");
 
         ctx.restore();
 
@@ -1265,6 +1430,64 @@ mod menu {
                 ctx.begin_path();
                 ctx.move_to(icon_cx + 4.0, icon_cy - 8.0);
                 ctx.line_to(icon_cx + 1.5, icon_cy - 5.5);
+                ctx.stroke();
+            }
+            CardIcon::Coloring => {
+                // «Раскраска»: кисточка с каплей краски (векторная)
+                ctx.set_stroke_style_str("#ad1457");
+                ctx.set_line_width(2.5);
+                // Ручка кисточки (диагональ)
+                ctx.begin_path();
+                ctx.move_to(icon_cx - 9.0, icon_cy + 9.0);
+                ctx.line_to(icon_cx + 3.0, icon_cy - 3.0);
+                ctx.stroke();
+                // Ворс кисточки (треугольник на конце)
+                ctx.set_fill_style_str("#ad1457");
+                ctx.begin_path();
+                ctx.move_to(icon_cx + 3.0, icon_cy - 3.0);
+                ctx.line_to(icon_cx + 10.0, icon_cy - 6.0);
+                ctx.line_to(icon_cx + 6.0, icon_cy + 1.0);
+                ctx.close_path();
+                ctx.fill();
+                // Капля краски (кружок рядом)
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 6.0, icon_cy - 6.0, 3.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+            }
+            CardIcon::Puzzles => {
+                // «Пазлы»: квадрат пазла с вырезом-пазом (векторная)
+                ctx.set_fill_style_str("#00695c");
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx - 11.0, icon_cy - 11.0, 22.0, 22.0, 3.0);
+                ctx.fill();
+                // Вырез-паз сверху (полукруг)
+                ctx.set_fill_style_str("#ffffff");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx, icon_cy - 11.0, 4.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Вырез-паз справа (полукруг)
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx + 11.0, icon_cy + 2.0, 4.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+            }
+            CardIcon::Music => {
+                // «Музыка»: скрипичный ключ упрощённо — нота с флажком (векторная)
+                ctx.set_fill_style_str("#ef6c00");
+                // головка ноты (oval под наклоном)
+                ctx.begin_path();
+                let _ = ctx.ellipse(icon_cx - 4.0, icon_cy + 6.0, 5.5, 4.0, -0.4, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // ножка ноты
+                ctx.set_stroke_style_str("#ef6c00");
+                ctx.set_line_width(2.2);
+                ctx.begin_path();
+                ctx.move_to(icon_cx + 1.0, icon_cy + 5.0);
+                ctx.line_to(icon_cx + 1.0, icon_cy - 9.0);
+                ctx.stroke();
+                // флажок ноты
+                ctx.begin_path();
+                ctx.move_to(icon_cx + 1.0, icon_cy - 9.0);
+                ctx.quadratic_curve_to(icon_cx + 7.0, icon_cy - 6.0, icon_cx + 5.0, icon_cy - 1.0);
                 ctx.stroke();
             }
         }
@@ -1643,6 +1866,27 @@ mod menu {
                 Err(_) => {}
             }
         }
+        if point_in(x, cy, card_rect(11)) {
+            let ctx = shared.ctx.clone();
+            match coloring::ColoringApp::new(ctx) {
+                Ok(app) => return Some(Screen::Coloring(app)),
+                Err(_) => {}
+            }
+        }
+        if point_in(x, cy, card_rect(12)) {
+            let ctx = shared.ctx.clone();
+            match puzzles::PuzzlesApp::new(ctx) {
+                Ok(app) => return Some(Screen::Puzzles(app)),
+                Err(_) => {}
+            }
+        }
+        if point_in(x, cy, card_rect(13)) {
+            let ctx = shared.ctx.clone();
+            match music::MusicApp::new(ctx) {
+                Ok(app) => return Some(Screen::Music(app)),
+                Err(_) => {}
+            }
+        }
         None
     }
 
@@ -1708,6 +1952,18 @@ pub fn debug_state() -> String {
                     out.push_str("screen=Concepts|");
                     out.push_str(&c.debug_info());
                 }
+                Screen::Coloring(c) => {
+                    out.push_str("screen=Coloring|");
+                    out.push_str(&c.debug_info());
+                }
+                Screen::Puzzles(p) => {
+                    out.push_str("screen=Puzzles|");
+                    out.push_str(&p.debug_info());
+                }
+                Screen::Music(m) => {
+                    out.push_str("screen=Music|");
+                    out.push_str(&m.debug_info());
+                }
             }
             out.push_str(&format!("|total={}", app.score.total));
             out.push_str(&format!("|ticks={}", app.tick_count));
@@ -1746,7 +2002,8 @@ impl ClockGame {
 /// Переключение раздела из JS (верхняя навигация в index.html):
 /// 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы,
 /// 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции,
-/// 8 = Карточки просьб, 9 = Что лишнее?, 10 = Понятия.
+/// 8 = Карточки просьб, 9 = Что лишнее?, 10 = Понятия, 11 = Раскраска,
+/// 12 = Пазлы, 13 = Музыка.
 /// Возвращает true при успехе.
 #[wasm_bindgen]
 pub fn goto_section(idx: u32) -> bool {
@@ -1769,6 +2026,9 @@ pub fn goto_section(idx: u32) -> bool {
             8 => pecs::PecsApp::new(ctx).map(Screen::Pecs).ok(),
             9 => odd_one_out::OddOneOutApp::new(ctx).map(Screen::OddOne).ok(),
             10 => concepts::ConceptsApp::new(ctx).map(Screen::Concepts).ok(),
+            11 => coloring::ColoringApp::new(ctx).map(Screen::Coloring).ok(),
+            12 => puzzles::PuzzlesApp::new(ctx).map(Screen::Puzzles).ok(),
+            13 => music::MusicApp::new(ctx).map(Screen::Music).ok(),
             _ => None,
         };
         if let Some(s) = new_screen {

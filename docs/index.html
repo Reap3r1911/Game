@@ -62,7 +62,7 @@
     </div>
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=975102';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=997524';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -94,15 +94,53 @@
 
         // Прогрев списка голосов Web Speech API при первом касании экрана:
         // на Android Chrome и iOS Safari getVoices() часто пуст при загрузке
-        // и заполняется асинхронно — вызываем его по touchstart/click, чтобы
-        // русский голос был найден при первой озвучке. Слушатель одноразовый.
+        // и заполняется асинхронно — вызываем его по touchstart/pointerdown,
+        // чтобы русский голос был найден при первой озвучке. Слушатель
+        // одноразовый; пустой speak("") НЕ вызываем, чтобы не мешать первому
+        // реальному клику.
         function warmUpVoices() {
             if (window.speechSynthesis) {
                 window.speechSynthesis.getVoices();
             }
         }
-        canvas.addEventListener('touchstart', warmUpVoices, { passive: true, once: true });
-        canvas.addEventListener('click', warmUpVoices, { passive: true, once: true });
+        document.addEventListener('touchstart', warmUpVoices, { passive: true, once: true });
+        document.addEventListener('pointerdown', warmUpVoices, { passive: true, once: true });
+
+        // ---------- Надёжная озвучка для мобильных (iOS Safari / Android Chrome) ----------
+        // Баг мобильного Chrome/Safari: синхронный cancel() прямо перед
+        // speak() глушит саму новую фразу. Решение: если очередь занята —
+        // cancel() и speakNow() через setTimeout(40мс); если пуста — сразу
+        // в синхронном обработчике касания. Объект фразы храним в window,
+        // чтобы мобильный GC не убил его до начала воспроизведения.
+        window.__appSpeak = function (text) {
+            if (!window.speechSynthesis || !text) return;
+
+            function speakNow() {
+                try { window.speechSynthesis.resume(); } catch (e) {}
+                const u = new SpeechSynthesisUtterance(text);
+                u.lang = 'ru-RU';
+                u.rate = 0.95;
+                u.volume = 1.0;
+                // Удержание от сборщика мусора до начала воспроизведения
+                window.__lastUtterance = u;
+                try { window.speechSynthesis.speak(u); } catch (e) {}
+            }
+
+            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+                window.speechSynthesis.cancel();
+                // Задержка 40мс после cancel() решает баг мобильного
+                // Chrome/Safari, когда cancel() глушит следующую фразу
+                setTimeout(speakNow, 40);
+            } else {
+                speakNow();
+            }
+        };
+
+        window.__appStopSpeak = function () {
+            if (window.speechSynthesis) {
+                try { window.speechSynthesis.cancel(); } catch (e) {}
+            }
+        };
 
         async function main() {
             await init();

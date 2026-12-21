@@ -18,6 +18,7 @@ const EMOJI_FONT: &str = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emo
 enum Mode {
     FirstThen, // «Сначала → Потом» — пары бытовых дел
     MyDay,     // «Мой день» — цепочка из 4 дел (Утро/День/Вечер)
+    Constructor, // «Конструктор» — сборка своей пары «Сначала → Потом»
 }
 
 impl Mode {
@@ -25,6 +26,7 @@ impl Mode {
         match self {
             Mode::FirstThen => "Сначала → Потом",
             Mode::MyDay => "Мой день",
+            Mode::Constructor => "Конструктор",
         }
     }
 }
@@ -48,6 +50,37 @@ const PAIRS: [Pair; 12] = [
     Pair { first: "Покормить питомца", second: "Играть во дворе" },
     Pair { first: "Сделать уроки", second: "Гулять с друзьями" },
     Pair { first: "Убрать со стола", second: "Помочь маме" },
+];
+
+/// Карточка библиотеки конструктора: эмодзи + подпись
+#[derive(Clone, Copy)]
+struct LibCard {
+    emoji: &'static str,
+    name: &'static str,
+}
+
+/// Библиотека бытовых дел «СНАЧАЛА» (8 карточек)
+const TASK_CARDS: [LibCard; 8] = [
+    LibCard { emoji: "🦷", name: "Почистить зубы" },
+    LibCard { emoji: "🧸", name: "Убрать игрушки" },
+    LibCard { emoji: "📚", name: "Сделать уроки" },
+    LibCard { emoji: "🍲", name: "Покушать" },
+    LibCard { emoji: "👕", name: "Одеться" },
+    LibCard { emoji: "🧼", name: "Вымыть руки" },
+    LibCard { emoji: "💊", name: "Выпить лекарство" },
+    LibCard { emoji: "🛏️", name: "Убрать кровать" },
+];
+
+/// Библиотека поощрений «ПОТОМ» (8 карточек)
+const REWARD_CARDS: [LibCard; 8] = [
+    LibCard { emoji: "📺", name: "Посмотреть мультик" },
+    LibCard { emoji: "🎮", name: "Поиграть" },
+    LibCard { emoji: "🌳", name: "Гулять на улице" },
+    LibCard { emoji: "📖", name: "Почитать книжку" },
+    LibCard { emoji: "🎨", name: "Порисовать" },
+    LibCard { emoji: "🍎", name: "Съесть вкусняшку" },
+    LibCard { emoji: "🎵", name: "Послушать музыку" },
+    LibCard { emoji: "🧩", name: "Собрать пазл" },
 ];
 
 /// Время суток в режиме «Мой день»
@@ -101,6 +134,10 @@ struct State {
     /// Колода (Shuffle Bag) индексов пар — без повторов подряд
     deck: Vec<usize>,
     last_pair: Option<usize>,
+    /// Конструктор: выбранная пара (индекс дела, индекс награды)
+    custom_pair: Option<(usize, usize)>,
+    /// Конструктор: редактируется ли слот «ПОТОМ» (иначе «СНАЧАЛА»)
+    editing_second: bool,
 }
 
 /// Приложение раздела «Визуальное расписание»
@@ -108,7 +145,7 @@ pub struct ScheduleApp {
     ctx: CanvasRenderingContext2d,
     state: State,
     rng: Rng,
-    btn_press: [f64; 2],
+    btn_press: [f64; 3],
     last_frame_ms: f64,
     /// Пауза показа результата после верного ответа (1.0 сек)
     next_round_at: Option<f64>,
@@ -138,9 +175,11 @@ impl ScheduleApp {
                 score: 0,
                 deck: Vec::new(),
                 last_pair: None,
+                custom_pair: None,
+                editing_second: false,
             },
             rng: Rng((js_sys::Date::now() as u32).max(1)),
-            btn_press: [0.0; 2],
+            btn_press: [0.0; 3],
             last_frame_ms: js_sys::Date::now(),
             next_round_at: None,
             score_bump_requested: false,
@@ -181,13 +220,22 @@ impl ScheduleApp {
         self.next_round_at = None;
         match self.state.mode {
             Mode::FirstThen => {
-                self.state.pair_idx = self.next_from_deck(PAIRS.len());
-                self.state.first_done = false;
-                // Озвучка задания: название первого дела (один раз на раунд)
-                crate::common::speak(
-                    &format!("Сначала: {}", PAIRS[self.state.pair_idx].first),
-                    Self::sound_on(),
-                );
+                // Конструктор: если пара выбрана — показываем именно её
+                if let Some((ti, ri)) = self.state.custom_pair {
+                    self.state.first_done = false;
+                    crate::common::speak(
+                        &format!("Сначала: {}, потом: {}", TASK_CARDS[ti].name, REWARD_CARDS[ri].name),
+                        Self::sound_on(),
+                    );
+                } else {
+                    self.state.pair_idx = self.next_from_deck(PAIRS.len());
+                    self.state.first_done = false;
+                    // Озвучка задания: название первого дела (один раз на раунд)
+                    crate::common::speak(
+                        &format!("Сначала: {}", PAIRS[self.state.pair_idx].first),
+                        Self::sound_on(),
+                    );
+                }
             }
             Mode::MyDay => {
                 self.state.done_steps = 0;
@@ -196,6 +244,9 @@ impl ScheduleApp {
                     &format!("{}: сначала {}", self.state.tod.label(), DAY_CHAINS[self.state.tod as usize].steps[0]),
                     Self::sound_on(),
                 );
+            }
+            Mode::Constructor => {
+                // В конструкторе раунд не генерируется — только сборка пары
             }
         }
     }
@@ -226,6 +277,10 @@ impl ScheduleApp {
             crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
         } else {
             crate::common::speak("Отлично!", Self::sound_on());
+        }
+        // Конструктор: пара выполнена — сбрасываем её, дальше обычная колода
+        if self.state.custom_pair.is_some() {
+            self.state.custom_pair = None;
         }
         // Пауза показа результата: галочки видны 1 секунду, затем новый раунд
         self.next_round_at = Some(js_sys::Date::now() + 1000.0);
@@ -264,6 +319,30 @@ impl ScheduleApp {
         (16.0, y, 388.0, h)
     }
 
+    /// Слот «СНАЧАЛА» в конструкторе (левая карточка сверху)
+    fn slot_first_rect(&self) -> (f64, f64, f64, f64) {
+        (16.0, 148.0, 188.0, 110.0)
+    }
+
+    /// Слот «ПОТОМ» в конструкторе (правая карточка сверху)
+    fn slot_second_rect(&self) -> (f64, f64, f64, f64) {
+        (216.0, 148.0, 188.0, 110.0)
+    }
+
+    /// Карточка библиотеки i в конструкторе (сетка 2 колонки × 4 ряда,
+    /// y=290..580): bw=188, bh=64, отступы 12px
+    fn lib_card_rect(&self, i: usize) -> (f64, f64, f64, f64) {
+        let col = i % 2;
+        let row = i / 2;
+        let x = if col == 0 { 16.0 } else { 216.0 };
+        (x, 290.0 + row as f64 * 76.0, 188.0, 64.0)
+    }
+
+    /// Кнопка запуска расписания «Запустить расписание ▶»
+    fn launch_btn_rect(&self) -> (f64, f64, f64, f64) {
+        (60.0, 600.0, 300.0, 52.0)
+    }
+
     // ---------- Отрисовка ----------
 
     pub fn draw_with(&mut self, shared: &mut crate::SharedRef) {
@@ -281,6 +360,7 @@ impl ScheduleApp {
         match self.state.mode {
             Mode::FirstThen => self.draw_first_then(),
             Mode::MyDay => self.draw_my_day(),
+            Mode::Constructor => self.draw_constructor(),
         }
 
         // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
@@ -299,7 +379,7 @@ impl ScheduleApp {
             draw_help_modal(
                 &ctx,
                 "Как играть?",
-                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Кнопка «?» напомнит правила.",
+                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Во вкладке «Конструктор» собери своё расписание: выбери дело в слот СНАЧАЛА и награду в слот ПОТОМ из готовых карточек, затем нажми «Запустить расписание». Кнопка «?» напомнит правила.",
             );
         }
     }
@@ -330,10 +410,11 @@ impl ScheduleApp {
     /// Переключатель режимов — единый сегментированный контрол
     fn draw_mode_switcher(&mut self) {
         let ctx = self.ctx.clone();
-        let labels = [Mode::FirstThen.label(), Mode::MyDay.label()];
+        let labels = [Mode::FirstThen.label(), Mode::MyDay.label(), Mode::Constructor.label()];
         let active = match self.state.mode {
             Mode::FirstThen => 0,
             Mode::MyDay => 1,
+            Mode::Constructor => 2,
         };
         draw_segmented_control(&ctx, &labels, active);
     }
@@ -416,6 +497,141 @@ impl ScheduleApp {
             let tw = text_width(&ctx, t);
             let _ = ctx.fill_text(t, x2 + (w2 - tw) / 2.0, y2 + h2 / 2.0 + 6.0);
         }
+    }
+
+    /// Режим «Конструктор»: сборка своей пары «Сначала → Потом».
+    /// Два слота сверху (активный — с синей рамкой), библиотека готовых
+    /// карточек по центру и зелёная кнопка запуска.
+    fn draw_constructor(&mut self) {
+        let ctx = self.ctx.clone();
+
+        // Подсказка сверху
+        ctx.set_fill_style_str("#37474f");
+        ctx.set_font("bold 16px Arial");
+        let q = "Собери своё расписание: дело → награда";
+        let qw = text_width(&ctx, q);
+        let _ = ctx.fill_text(q, (CANVAS_W - qw) / 2.0, 138.0);
+
+        // Слот «СНАЧАЛА» (левый)
+        let (x1, y1, w1, h1) = self.slot_first_rect();
+        let first_active = !self.state.editing_second;
+        draw_tactile_card(&ctx, x1, y1, w1, h1, 16.0, "#e8f5e9", "#a5d6a7");
+        ctx.set_fill_style_str("#2e7d32");
+        ctx.set_font("bold 14px Arial");
+        let _ = ctx.fill_text("СНАЧАЛА", x1 + 16.0, y1 + 26.0);
+        // Выбранное дело или заглушка
+        match self.state.custom_pair {
+            Some((ti, _)) => {
+                let card = TASK_CARDS[ti];
+                ctx.set_font(&format!("28px {}", EMOJI_FONT));
+                let _ = ctx.fill_text(card.emoji, x1 + w1 / 2.0 - 14.0, y1 + 62.0);
+                ctx.set_fill_style_str("#263238");
+                ctx.set_font("bold 15px Arial");
+                draw_wrapped_text(&ctx, card.name, x1 + w1 / 2.0 + 14.0, y1 + 78.0, w1 - 60.0, 16.0);
+            }
+            None => {
+                ctx.set_fill_style_str("#90a4ae");
+                ctx.set_font("bold 14px Arial");
+                let t = "Выбери дело";
+                let tw = text_width(&ctx, t);
+                let _ = ctx.fill_text(t, x1 + (w1 - tw) / 2.0, y1 + h1 / 2.0 + 14.0);
+            }
+        }
+        // Активный слот — синяя рамка
+        if first_active {
+            ctx.begin_path();
+            round_rect(&ctx, x1, y1, w1, h1, 16.0);
+            ctx.set_stroke_style_str("#1976d2");
+            ctx.set_line_width(3.0);
+            ctx.stroke();
+        }
+
+        // Стрелка между слотами
+        ctx.set_fill_style_str("#78909c");
+        ctx.set_font(&format!("26px {}", EMOJI_FONT));
+        let _ = ctx.fill_text("➡️", CANVAS_W / 2.0 - 13.0, y1 + h1 / 2.0 + 9.0);
+
+        // Слот «ПОТОМ» (правый)
+        let (x2, y2, w2, h2) = self.slot_second_rect();
+        let second_active = self.state.editing_second;
+        draw_tactile_card(&ctx, x2, y2, w2, h2, 16.0, "#fff3e0", "#ffcc80");
+        ctx.set_fill_style_str("#e65100");
+        ctx.set_font("bold 14px Arial");
+        let _ = ctx.fill_text("ПОТОМ", x2 + 16.0, y2 + 26.0);
+        // Выбранная награда или заглушка
+        match self.state.custom_pair {
+            Some((_, ri)) => {
+                let card = REWARD_CARDS[ri];
+                ctx.set_font(&format!("28px {}", EMOJI_FONT));
+                let _ = ctx.fill_text(card.emoji, x2 + w2 / 2.0 - 14.0, y2 + 62.0);
+                ctx.set_fill_style_str("#263238");
+                ctx.set_font("bold 15px Arial");
+                draw_wrapped_text(&ctx, card.name, x2 + w2 / 2.0 + 14.0, y2 + 78.0, w2 - 60.0, 16.0);
+            }
+            None => {
+                ctx.set_fill_style_str("#90a4ae");
+                ctx.set_font("bold 14px Arial");
+                let t = "Выбери награду";
+                let tw = text_width(&ctx, t);
+                let _ = ctx.fill_text(t, x2 + (w2 - tw) / 2.0, y2 + h2 / 2.0 + 14.0);
+            }
+        }
+        // Активный слот — синяя рамка
+        if second_active {
+            ctx.begin_path();
+            round_rect(&ctx, x2, y2, w2, h2, 16.0);
+            ctx.set_stroke_style_str("#1976d2");
+            ctx.set_line_width(3.0);
+            ctx.stroke();
+        }
+
+        // Библиотека готовых карточек: дела или награды в зависимости от
+        // активного слота (сетка 2 колонки × 4 ряда, y=290..580)
+        let lib: &[LibCard] = if self.state.editing_second { &REWARD_CARDS } else { &TASK_CARDS };
+        ctx.set_fill_style_str("#546e7a");
+        ctx.set_font("bold 14px Arial");
+        let lib_title = if self.state.editing_second { "Награды — что будет потом:" } else { "Дела — что сделаем сначала:" };
+        let lw = text_width(&ctx, lib_title);
+        let _ = ctx.fill_text(lib_title, (CANVAS_W - lw) / 2.0, 280.0);
+
+        for i in 0..8 {
+            let (bx, by, bw, bh) = self.lib_card_rect(i);
+            let card = lib[i];
+            // Выбранная карточка — зелёная подсветка
+            let selected = match self.state.custom_pair {
+                Some((ti, ri)) => {
+                    if self.state.editing_second { ri == i } else { ti == i }
+                }
+                None => false,
+            };
+            draw_tactile_card(
+                &ctx, bx, by, bw, bh, 12.0,
+                if selected { "#e8f5e9" } else { "#ffffff" },
+                if selected { "#a5d6a7" } else { "#cfd8dc" },
+            );
+            // Эмодзи слева
+            ctx.set_font(&format!("24px {}", EMOJI_FONT));
+            let _ = ctx.fill_text(card.emoji, bx + 12.0, by + bh / 2.0 + 9.0);
+            // Подпись справа — умный перенос
+            ctx.set_fill_style_str("#263238");
+            ctx.set_font("bold 13px Arial");
+            draw_wrapped_text(&ctx, card.name, bx + 46.0 + (bw - 58.0) / 2.0, by + bh / 2.0, bw - 58.0, 15.0);
+        }
+
+        // Зелёная кнопка запуска «Запустить расписание ▶»
+        let (lx, ly, lw2, lh) = self.launch_btn_rect();
+        let press = self.btn_press[2];
+        let scale = 1.0 - press * 0.06;
+        ctx.save();
+        let _ = ctx.translate(lx + lw2 / 2.0, ly + lh / 2.0);
+        let _ = ctx.scale(scale, scale);
+        draw_tactile_card(&ctx, -lw2 / 2.0, -lh / 2.0, lw2, lh, 16.0, "#a5d6a7", "#66bb6a");
+        ctx.set_fill_style_str("#1b5e20");
+        ctx.set_font(&format!("bold 18px {}", EMOJI_FONT));
+        let btn_label = "Запустить расписание ▶";
+        let blw = text_width(&ctx, btn_label);
+        let _ = ctx.fill_text(btn_label, -blw / 2.0, 7.0);
+        ctx.restore();
     }
 
     /// Режим «Мой день»: выбор времени суток + цепочка из 4 шагов.
@@ -551,7 +767,7 @@ impl ScheduleApp {
             self.show_help = true;
             // Озвучиваем правила модального окна «Как играть?»
             crate::common::speak(
-                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Кнопка «?» напомнит правила.",
+                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Во вкладке «Конструктор» собери своё расписание: выбери дело в слот СНАЧАЛА и награду в слот ПОТОМ из готовых карточек, затем нажми «Запустить расписание». Кнопка «?» напомнит правила.",
                 Self::sound_on(),
             );
             return;
@@ -565,8 +781,8 @@ impl ScheduleApp {
         }
 
         // Переключатель режимов (единый сегментированный контрол)
-        for (i, m) in [Mode::FirstThen, Mode::MyDay].iter().enumerate() {
-            let (bx, by, bw, bh) = segmented_rect(i, 2);
+        for (i, m) in [Mode::FirstThen, Mode::MyDay, Mode::Constructor].iter().enumerate() {
+            let (bx, by, bw, bh) = segmented_rect(i, 3);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 if self.state.mode != *m {
                     self.state.mode = *m;
@@ -586,6 +802,32 @@ impl ScheduleApp {
 
         match self.state.mode {
             Mode::FirstThen => {
+                // Конструктор: пара выбрана — показываем именно её
+                if let Some((ti, ri)) = self.state.custom_pair {
+                    // Карточка «Сначала» — отметить первое дело
+                    if !self.state.first_done && point_in_rect(x, y, self.first_card_rect().0, self.first_card_rect().1, self.first_card_rect().2, self.first_card_rect().3) {
+                        self.btn_press[0] = 1.0;
+                        self.state.first_done = true;
+                        self.state.wrong_streak = 0;
+                        return;
+                    }
+                    // Карточка «Потом» — доступна только после первого дела
+                    if self.state.first_done && point_in_rect(x, y, self.second_card_rect().0, self.second_card_rect().1, self.second_card_rect().2, self.second_card_rect().3) {
+                        self.btn_press[1] = 1.0;
+                        // Озвучка выбранной пары при завершении
+                        crate::common::speak(
+                            &format!("Сначала: {}, потом: {}", TASK_CARDS[ti].name, REWARD_CARDS[ri].name),
+                            Self::sound_on(),
+                        );
+                        self.on_success();
+                        return;
+                    }
+                    // Нажатие мимо карточек — мягкая подсказка без негатива
+                    if !self.state.first_done {
+                        self.on_wrong();
+                    }
+                    return;
+                }
                 // Карточка «Сначала» — отметить первое дело
                 if !self.state.first_done && point_in_rect(x, y, self.first_card_rect().0, self.first_card_rect().1, self.first_card_rect().2, self.first_card_rect().3) {
                     self.btn_press[0] = 1.0;
@@ -642,6 +884,58 @@ impl ScheduleApp {
                 // Нажатие не по следующему шагу — мягкая подсказка
                 self.on_wrong();
             }
+            Mode::Constructor => {
+                // Слот «СНАЧАЛА» — переключить активный выбор на дело
+                let (x1, y1, w1, h1) = self.slot_first_rect();
+                if point_in_rect(x, y, x1, y1, w1, h1) {
+                    self.state.editing_second = false;
+                    return;
+                }
+                // Слот «ПОТОМ» — переключить активный выбор на награду
+                let (x2, y2, w2, h2) = self.slot_second_rect();
+                if point_in_rect(x, y, x2, y2, w2, h2) {
+                    self.state.editing_second = true;
+                    return;
+                }
+                // Карточки библиотеки: запись в активный слот
+                for i in 0..8 {
+                    let (bx, by, bw, bh) = self.lib_card_rect(i);
+                    if point_in_rect(x, y, bx, by, bw, bh) {
+                        let mut pair = self.state.custom_pair.unwrap_or((0, 0));
+                        if self.state.editing_second {
+                            pair.1 = i;
+                        } else {
+                            pair.0 = i;
+                            // Удобство в два касания: после выбора дела
+                            // фокус автоматически переходит на слот «ПОТОМ»
+                            self.state.editing_second = true;
+                        }
+                        self.state.custom_pair = Some(pair);
+                        return;
+                    }
+                }
+                // Кнопка запуска расписания
+                let (lx, ly, lw2, lh) = self.launch_btn_rect();
+                if point_in_rect(x, y, lx, ly, lw2, lh) {
+                    if let Some((ti, ri)) = self.state.custom_pair {
+                        self.btn_press[2] = 1.0;
+                        // Сохраняем выбранную пару и запускаем режим FirstThen
+                        self.state.mode = Mode::FirstThen;
+                        self.state.first_done = false;
+                        self.state.wrong_streak = 0;
+                        self.state.hint_active = false;
+                        self.next_round_at = None;
+                        crate::common::speak(
+                            &format!("Сначала: {}, потом: {}", TASK_CARDS[ti].name, REWARD_CARDS[ri].name),
+                            Self::sound_on(),
+                        );
+                    } else {
+                        self.set_message("Сначала выбери дело и награду!");
+                        crate::common::speak("Сначала выбери дело и награду", Self::sound_on());
+                    }
+                    return;
+                }
+            }
         }
     }
 
@@ -690,11 +984,12 @@ impl ScheduleApp {
     /// Отладочная информация
     pub fn debug_info(&self) -> String {
         format!(
-            "mode={:?}|pair={}|steps={}|score={}|msg={}",
+            "mode={:?}|pair={}|steps={}|score={}|custom={:?}|msg={}",
             self.state.mode,
             self.state.pair_idx,
             self.state.done_steps,
             self.state.score,
+            self.state.custom_pair,
             self.state.message.as_deref().unwrap_or("-")
         )
     }

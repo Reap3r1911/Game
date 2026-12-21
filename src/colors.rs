@@ -22,7 +22,9 @@ impl SubLevel {
     fn label(&self) -> &'static str {
         match self {
             SubLevel::Basic => "1. Цвета",
-            SubLevel::Shades => "2. Оттенки",
+            // Название вкладки буквально соответствует сути задания
+            // (цвет -> предмет), без противоречий для детей с РАС
+            SubLevel::Shades => "2. Найди по цвету",
             SubLevel::Mixing => "3. Смешивание",
         }
     }
@@ -222,6 +224,8 @@ impl ColorsApp {
                         label: BASIC_COLORS[c].name,
                     });
                 }
+                // Озвучка задания: вопрос (один раз на раунд)
+                crate::common::speak("Какого это цвета?", Self::sound_on());
             }
             SubLevel::Shades => {
                 // Выбираем предмет заданного цвета среди трёх карточек-предметов.
@@ -250,6 +254,11 @@ impl ColorsApp {
                         label: emoji,
                     });
                 }
+                // Озвучка задания: название загаданного цвета
+                crate::common::speak(
+                    &format!("Найди предмет {} цвета", BASIC_COLORS[correct].name),
+                    Self::sound_on(),
+                );
             }
             SubLevel::Mixing => {
                 // Два полупрозрачных круга красок; ребёнок выбирает итоговый цвет.
@@ -283,6 +292,8 @@ impl ColorsApp {
                         .unwrap_or("Цвет");
                     self.state.options.push(OptionCard { hex: r, label });
                 }
+                // Озвучка задания: вопрос про смешивание
+                crate::common::speak("Какой цвет получится?", Self::sound_on());
             }
         }
     }
@@ -305,6 +316,12 @@ impl ColorsApp {
             self.state.hint_active = false;
             self.score_bump_requested = true;
             self.set_message("Отлично! ⭐");
+            // Похвала: серия из 5 шагов завершена — «Ура! Пять звёзд! Отлично!»
+            if self.state.score > 0 && self.state.score % 5 == 0 {
+                crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+            } else {
+                crate::common::speak("Отлично!", Self::sound_on());
+            }
             // Пауза показа результата: правильный вариант подсвечен зелёным
             // 1 секунду, затем новый раунд (карточки заблокированы)
             self.next_round_at = Some(js_sys::Date::now() + 1000.0);
@@ -314,10 +331,17 @@ impl ColorsApp {
             if self.state.wrong_streak >= 2 {
                 self.state.hint_active = true;
                 self.set_message("Смотри на зелёную карточку!");
+                crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
             } else {
                 self.set_message("Попробуй ещё раз!");
+                crate::common::speak("Попробуй ещё раз", Self::sound_on());
             }
         }
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
     }
 
     // ---------- Отрисовка ----------
@@ -335,7 +359,9 @@ impl ColorsApp {
         self.draw_level_switcher();
         self.draw_task();
         self.draw_options();
-        self.draw_stars_row();
+        // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
+        let ctx = self.ctx.clone();
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
         self.draw_message();
 
         // Кнопка «Меню» поверх всего
@@ -552,19 +578,6 @@ impl ColorsApp {
         }
     }
 
-    /// Ряд звёзд счёта раздела
-    fn draw_stars_row(&mut self) {
-        let ctx = self.ctx.clone();
-        let shown = (self.state.score as usize).min(8);
-        if shown == 0 {
-            return;
-        }
-        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 640.0, 10.0);
-        }
-    }
-
     fn draw_message(&mut self) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -585,6 +598,8 @@ impl ColorsApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -592,6 +607,11 @@ impl ColorsApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Выбери цвет или предмет по образцу сверху. Нажимай на карточку с правильным ответом. Если ошибёшься — ничего страшного, правильная карточка подсветится сама. Кнопка «?» напомнит правила.",
+                Self::sound_on(),
+            );
             return;
         }
 

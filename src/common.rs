@@ -259,6 +259,78 @@ pub fn sky_color(weather: Weather) -> &'static str {
     }
 }
 
+// ---------- Настройки (тихий режим и озвучка) ----------
+/// Ключи localStorage для настроек (Блок A ROADMAP: сенсорный комфорт)
+pub const QUIET_KEY: &str = "clock_game_quiet";
+pub const SOUND_KEY: &str = "clock_game_sound";
+
+/// Настройки приложения: «тихий фон» (без анимаций) и озвучка.
+/// Обе по умолчанию ВЫКЛЮЧЕНЫ — для сенсорной безопасности; загружаются
+/// из localStorage при старте и сохраняются при переключении в меню.
+pub struct Settings {
+    /// Тихий режим: облака не плывут, погода не меняется, нет дождя/снега/лучей
+    pub quiet_mode: bool,
+    /// Озвучка через Web Speech API (ru-RU)
+    pub sound_enabled: bool,
+}
+
+impl Settings {
+    /// Загружает настройки из localStorage (по умолчанию обе выключены)
+    pub fn load() -> Self {
+        let get = |key: &str| -> bool {
+            web_sys::window()
+                .and_then(|w| w.local_storage().ok())
+                .flatten()
+                .and_then(|s| s.get_item(key).ok())
+                .flatten()
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false)
+        };
+        Self { quiet_mode: get(QUIET_KEY), sound_enabled: get(SOUND_KEY) }
+    }
+
+    /// Сохраняет настройки в localStorage
+    pub fn save(&self) {
+        if let Some(window) = web_sys::window() {
+            if let Ok(Some(storage)) = window.local_storage() {
+                let _ = storage.set_item(QUIET_KEY, if self.quiet_mode { "1" } else { "0" });
+                let _ = storage.set_item(SOUND_KEY, if self.sound_enabled { "1" } else { "0" });
+            }
+        }
+    }
+}
+
+/// Спокойная русская озвучка через Web Speech API (Блок A ROADMAP).
+/// Если `enabled == false` или API недоступен — безопасно игнорирует без паники.
+/// Предыдущая фраза отменяется, чтобы фразы не накладывались друг на друга.
+pub fn speak(text: &str, enabled: bool) {
+    if !enabled {
+        return;
+    }
+    let Some(window) = web_sys::window() else { return };
+    // API может быть недоступен (старые браузеры) — безопасно игнорируем
+    let Ok(synth) = window.speech_synthesis() else { return };
+    // Отменяем предыдущую фразу, чтобы не копились очереди
+    synth.cancel();
+    if let Ok(utterance) = web_sys::SpeechSynthesisUtterance::new_with_text(text) {
+        utterance.set_lang("ru-RU");
+        utterance.set_rate(0.92);
+        let _ = synth.speak(&utterance);
+    }
+}
+
+/// Останавливает текущую озвучку (Web Speech API `cancel()`).
+/// Вызывается при закрытии модального окна «Как играть?», чтобы фраза
+/// не продолжала звучать поверх задания. Безопасен: если API недоступен —
+/// тихо игнорирует без паники.
+pub fn stop_speech() {
+    if let Some(window) = web_sys::window() {
+        if let Ok(synth) = window.speech_synthesis() {
+            synth.cancel();
+        }
+    }
+}
+
 /// Мягкий двухслойный плавный холм травы внизу экрана (задний слой светлее,
 /// передний — основной). Нижняя граница сохраняется для персонажей и звёздочек.
 pub fn draw_grass_hills(ctx: &CanvasRenderingContext2d) {
@@ -802,6 +874,53 @@ pub fn draw_star(ctx: &CanvasRenderingContext2d, cx: f64, cy: f64, r: f64) {
     ctx.set_stroke_style_str("#f57f17");
     ctx.set_line_width(1.5);
     ctx.stroke();
+}
+
+/// Жетонная доска «5 шагов до награды» (Блок A ROADMAP): аккуратная
+/// тактильная капсула-плашка с 5 звёздочками-жетонами в ряд. Ребёнок наглядно
+/// видит, сколько заданий осталось до завершения серии из 5 шагов.
+///
+/// `step` — счётчик верных ответов раздела. Показ заполненных жетонов:
+/// - `i < step % 5` — обычные шаги серии;
+/// - при `step > 0 && step % 5 == 0` (пауза победы) горят ВСЕ 5 звёзд.
+/// Оставшиеся шаги — светло-серый контур звёздочки (`#cfd8dc`).
+pub fn draw_token_board(ctx: &CanvasRenderingContext2d, step: u32, cx: f64, cy: f64) {
+    // Тактильная капсула-плашка по центру (cx, cy)
+    let w = 180.0;
+    let h = 28.0;
+    draw_tactile_card(ctx, cx - w / 2.0, cy - h / 2.0, w, h, 14.0, "rgba(255,255,255,0.82)", "#cfd8dc");
+
+    // 5 звёздочек в ряд: шаг 28, радиус 8
+    let r = 8.0;
+    let step_x = 28.0;
+    let total_w = step_x * 4.0; // от первой до последней вершины
+    let start_x = cx - total_w / 2.0;
+    let filled = if step > 0 && step % 5 == 0 { 5 } else { (step % 5) as usize };
+    for i in 0..5 {
+        let sx = start_x + i as f64 * step_x;
+        if i < filled {
+            // Выполненный шаг — яркая золотая звезда
+            draw_star(ctx, sx, cy, r);
+        } else {
+            // Оставшийся шаг — светло-серый контур звёздочки
+            ctx.begin_path();
+            for k in 0..10 {
+                let angle = std::f64::consts::FRAC_PI_2 * -1.0 + k as f64 * std::f64::consts::PI / 5.0;
+                let radius = if k % 2 == 0 { r } else { r * 0.45 };
+                let px = sx + angle.cos() * radius;
+                let py = cy + angle.sin() * radius;
+                if k == 0 {
+                    ctx.move_to(px, py);
+                } else {
+                    ctx.line_to(px, py);
+                }
+            }
+            ctx.close_path();
+            ctx.set_stroke_style_str("#cfd8dc");
+            ctx.set_line_width(1.5);
+            ctx.stroke();
+        }
+    }
 }
 
 pub fn text_width(ctx: &CanvasRenderingContext2d, text: &str) -> f64 {

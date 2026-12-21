@@ -16,7 +16,7 @@ mod schedule;
 mod wardrobe;
 mod emotions;
 
-use common::{Assets, Cloud, Rng, Spring, CANVAS_H, CANVAS_W};
+use common::{Assets, Cloud, Rng, Settings, Spring, CANVAS_H, CANVAS_W};
 
 /// Экраны приложения: главное меню и обучающие разделы
 pub enum Screen {
@@ -76,6 +76,7 @@ pub struct SharedRef<'a> {
     pub score: &'a mut Score,
     pub reset_confirm: &'a mut bool,
     pub weather: &'a mut crate::common::WeatherState,
+    pub settings: &'a mut Settings,
 }
 
 /// Верхний уровень приложения: экран + общие ресурсы (ассеты, облака, счёт)
@@ -93,6 +94,8 @@ pub struct App {
     pub reset_confirm: bool,
     /// Живая сменяемая погода на фоне (Солнечно -> Облачно -> Тихий дождик)
     pub weather: crate::common::WeatherState,
+    /// Настройки: тихий режим и озвучка (Блок A ROADMAP)
+    pub settings: Settings,
 }
 
 impl App {
@@ -120,6 +123,7 @@ impl App {
             score: Score { total: Score::load(), spring: Spring::new(1.0) },
             reset_confirm: false,
             weather: crate::common::WeatherState::new(),
+            settings: Settings::load(),
             clouds: vec![
                 Cloud { x: 90.0, y: 78.0, speed: 4.0, scale: 1.0 },
                 Cloud { x: 300.0, y: 118.0, speed: 6.0, scale: 0.75 },
@@ -143,14 +147,21 @@ impl App {
         // Пружина бейджа счёта (общая для всех экранов)
         self.score.spring.step(dt);
 
-        // Живая погода: плавная смена состояний каждые ~25 секунд
-        self.weather.tick(dt);
+        // Синхронизируем снимок настроек для модулей игр (озвучка/тихий режим)
+        SETTINGS_SNAPSHOT.with(|c| c.set((self.settings.quiet_mode, self.settings.sound_enabled)));
 
-        // Облака плывут на всех экранах
-        for cloud in self.clouds.iter_mut() {
-            cloud.x += cloud.speed * dt;
-            if cloud.x > CANVAS_W + 50.0 {
-                cloud.x = -50.0;
+        // Тихий режим («Сенсорное спокойствие»): облака стоят, погода не
+        // меняется — чистый статичный пастельный фон без визуального шума.
+        if !self.settings.quiet_mode {
+            // Живая погода: плавная смена состояний каждые ~25 секунд
+            self.weather.tick(dt);
+
+            // Облака плывут на всех экранах
+            for cloud in self.clouds.iter_mut() {
+                cloud.x += cloud.speed * dt;
+                if cloud.x > CANVAS_W + 50.0 {
+                    cloud.x = -50.0;
+                }
             }
         }
 
@@ -263,6 +274,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Clock(app) => clock_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -271,6 +283,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Train(app) => train_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -279,6 +292,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Colors(app) => colors_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -287,6 +301,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Organs(app) => organs_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -295,6 +310,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Sorting(app) => sorting_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -303,6 +319,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Schedule(app) => schedule_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -311,6 +328,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Wardrobe(app) => wardrobe_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -319,6 +337,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Emotions(app) => emotions_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -327,6 +346,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
             }
         }
@@ -354,6 +374,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Clock(app) => clock_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -362,6 +383,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Train(app) => train_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -370,6 +392,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Colors(app) => colors_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -378,6 +401,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Organs(app) => organs_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -386,6 +410,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Sorting(app) => sorting_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -394,6 +419,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Schedule(app) => schedule_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -402,6 +428,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Wardrobe(app) => wardrobe_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -410,6 +437,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
                 Screen::Emotions(app) => emotions_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -418,6 +446,7 @@ impl App {
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                 }),
             }
         }
@@ -442,6 +471,7 @@ impl App {
                             score: &mut *score_ptr,
                             reset_confirm: &mut self.reset_confirm,
                     weather: &mut self.weather,
+                    settings: &mut self.settings,
                         }, x, y);
                     }
                     need_redraw = true; // сразу показать подтверждение сброса / новый экран
@@ -657,13 +687,23 @@ mod menu {
     }
 
     /// Прямоугольники карточек-игр в меню: сетка 2 колонки × 4 ряда
-    /// (x=16/216, w=188, h=98; ряды y=152/262/372/482 — последний ряд
-    /// заканчивается на 580, выше линии травы 620). Колонка/ряд: col*2+row.
+    /// (x=16/216, w=188, h=98; ряды y=114/222/330/438 — последний ряд
+    /// заканчивается на 536, строго выше холмов травы). Колонка/ряд: col*2+row.
     fn card_rect(idx: usize) -> (f64, f64, f64, f64) {
         let col = idx / 4;
         let row = idx % 4;
         let x = if col == 0 { 16.0 } else { 216.0 };
-        (x, 152.0 + row as f64 * 110.0, 188.0, 98.0)
+        (x, 114.0 + row as f64 * 108.0, 188.0, 98.0)
+    }
+
+    /// Кнопки-переключатели настроек в главном меню — строка под App Bar
+    /// (y=68..102). Слева «Тихий фон», справа «Озвучка».
+    pub fn quiet_toggle_rect() -> (f64, f64, f64, f64) {
+        (16.0, 68.0, 188.0, 34.0)
+    }
+
+    pub fn sound_toggle_rect() -> (f64, f64, f64, f64) {
+        (216.0, 68.0, 188.0, 34.0)
     }
 
     /// Кнопка «Сбросить счёт» в единой верхней панели App Bar (слева от бейджа ⭐,
@@ -703,6 +743,10 @@ mod menu {
 
         // Кнопка сброса счёта (плашка подтверждения рисуется поверх карточек в конце)
         draw_reset_button(shared);
+
+        // Строка настроек под App Bar: тактильные кнопки-переключатели
+        // «Тихий фон» и «Озвучка» (Блок A ROADMAP — сенсорный комфорт)
+        draw_settings_toggles(shared);
 
         // Сетка 2 колонки × 4 ряда: все игры помещаются на экране без скролла
         draw_card(ctx.clone(), card_rect(0), "#e8f5e9", "#2e7d32", CardIcon::Clock, "Мои часы", "Учим время");
@@ -1010,10 +1054,14 @@ mod menu {
     /// Облака (общие): рисуются на всех экранах вместе с живой погодой.
     /// В меню — только 2 разноразмерных мягких полупрозрачных облака
     /// (rgba(255,255,255,0.55)) на разной высоте, медленно плывут.
+    /// В тихом режиме («Сенсорное спокойствие») дождь, снег и вращение
+    /// лучей солнца отключаются — остаётся чистый спокойный пастельный фон.
     pub fn draw_clouds(shared: &mut SharedRef) {
         let ctx = shared.ctx.clone();
         // Живая погода (солнце/дождик/снег) рисуется под облаками
-        draw_weather(shared);
+        if !shared.settings.quiet_mode {
+            draw_weather(shared);
+        }
         for cloud in shared.clouds.iter() {
             let s = cloud.scale;
             let circles: [(f64, f64, f64); 5] = [
@@ -1075,6 +1123,30 @@ mod menu {
         let label = "Сбросить";
         let tw = text_width(&ctx, label);
         let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+    }
+
+    /// Строка настроек под App Bar: две тактильные кнопки-переключателя.
+    /// Слева — «Тихий фон» (спокойный режим без анимаций), справа —
+    /// «Озвучка» (Web Speech API, ru-RU). При включении озвучки
+    /// произносится подтверждение «Озвучка включена».
+    fn draw_settings_toggles(shared: &mut SharedRef) {
+        let ctx = shared.ctx.clone();
+        // Слева: Тихий фон / Анимации
+        let (qx, qy, qw, qh) = quiet_toggle_rect();
+        let quiet_label = if shared.settings.quiet_mode { "🌿 Тихий фон: Вкл" } else { "☁️ Анимации: Вкл" };
+        draw_tactile_card(&ctx, qx, qy, qw, qh, 12.0, "#e8f5e9", "#a5d6a7");
+        ctx.set_fill_style_str("#2e7d32");
+        ctx.set_font("bold 14px Arial");
+        let tw = text_width(&ctx, quiet_label);
+        let _ = ctx.fill_text(quiet_label, qx + (qw - tw) / 2.0, qy + qh / 2.0 + 5.0);
+        // Справа: Озвучка
+        let (sx, sy, sw, sh) = sound_toggle_rect();
+        let sound_label = if shared.settings.sound_enabled { "🔊 Озвучка: Вкл" } else { "🔇 Озвучка: Выкл" };
+        draw_tactile_card(&ctx, sx, sy, sw, sh, 12.0, "#e3f2fd", "#90caf9");
+        ctx.set_fill_style_str("#1565c0");
+        ctx.set_font("bold 14px Arial");
+        let tw = text_width(&ctx, sound_label);
+        let _ = ctx.fill_text(sound_label, sx + (sw - tw) / 2.0, sy + sh / 2.0 + 5.0);
     }
 
     /// Плашка подтверждения «Точно сбросить?» с кнопками Да/Нет
@@ -1139,6 +1211,22 @@ mod menu {
         // Кнопка «Сбросить счёт» — запрашивает подтверждение
         if point_in(x, y, reset_btn()) {
             *shared.reset_confirm = true;
+            return None;
+        }
+        // Переключатель «Тихий фон» (спокойный режим) — сохраняет настройку
+        if point_in(x, y, quiet_toggle_rect()) {
+            shared.settings.quiet_mode = !shared.settings.quiet_mode;
+            shared.settings.save();
+            return None;
+        }
+        // Переключатель «Озвучка» — сохраняет настройку; при включении
+        // произносит подтверждение через Web Speech API (ru-RU)
+        if point_in(x, y, sound_toggle_rect()) {
+            shared.settings.sound_enabled = !shared.settings.sound_enabled;
+            shared.settings.save();
+            if shared.settings.sound_enabled {
+                crate::common::speak("Озвучка включена", true);
+            }
             return None;
         }
         if point_in(x, y, card_rect(0)) {
@@ -1329,6 +1417,25 @@ pub fn goto_section(idx: u32) -> bool {
 // ---------- Глобальное приложение ----------
 thread_local! {
     static APP: std::cell::RefCell<Option<App>> = std::cell::RefCell::new(None);
+}
+
+// Снимок настроек (quiet_mode, sound_enabled) для модулей игр: обновляется
+// каждый кадр в App::tick. События (клик по ответу, новый раунд) читают его
+// через app_settings(), не удерживая заимствование App (иначе RefCell-панника).
+thread_local! {
+    static SETTINGS_SNAPSHOT: std::cell::Cell<(bool, bool)> =
+        const { std::cell::Cell::new((false, false)) };
+}
+
+/// Текущий снимок настроек: (quiet_mode, sound_enabled)
+pub fn app_settings() -> (bool, bool) {
+    SETTINGS_SNAPSHOT.with(|c| c.get())
+}
+
+/// Общий счёт звёзд (для похвалы «серия из 5 шагов» в модулях игр).
+/// Читается из APP-снимка; если App ещё не создан — 0.
+pub fn shared_score_total() -> u32 {
+    APP.with(|cell| cell.borrow().as_ref().map(|a| a.score.total).unwrap_or(0))
 }
 
 thread_local! {

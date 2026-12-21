@@ -183,11 +183,26 @@ impl ScheduleApp {
             Mode::FirstThen => {
                 self.state.pair_idx = self.next_from_deck(PAIRS.len());
                 self.state.first_done = false;
+                // Озвучка задания: название первого дела (один раз на раунд)
+                crate::common::speak(
+                    &format!("Сначала: {}", PAIRS[self.state.pair_idx].first),
+                    Self::sound_on(),
+                );
             }
             Mode::MyDay => {
                 self.state.done_steps = 0;
+                // Озвучка задания: время суток и первое дело цепочки
+                crate::common::speak(
+                    &format!("{}: сначала {}", self.state.tod.label(), DAY_CHAINS[self.state.tod as usize].steps[0]),
+                    Self::sound_on(),
+                );
             }
         }
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
     }
 
     fn set_message(&mut self, msg: &str) {
@@ -206,6 +221,12 @@ impl ScheduleApp {
         self.state.hint_active = false;
         self.score_bump_requested = true;
         self.set_message("Отлично! ⭐");
+        // Похвала: серия из 5 шагов завершена — «Ура! Пять звёзд! Отлично!»
+        if self.state.score > 0 && self.state.score % 5 == 0 {
+            crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+        } else {
+            crate::common::speak("Отлично!", Self::sound_on());
+        }
         // Пауза показа результата: галочки видны 1 секунду, затем новый раунд
         self.next_round_at = Some(js_sys::Date::now() + 1000.0);
     }
@@ -216,8 +237,10 @@ impl ScheduleApp {
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
             self.set_message("Смотри на зелёную карточку!");
+            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
         } else {
             self.set_message("Попробуй ещё раз!");
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
         }
     }
 
@@ -260,7 +283,8 @@ impl ScheduleApp {
             Mode::MyDay => self.draw_my_day(),
         }
 
-        self.draw_stars_row();
+        // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
         self.draw_message();
 
         // Кнопка «Меню» поверх всего
@@ -495,19 +519,6 @@ impl ScheduleApp {
         (start_x + i as f64 * (bw + gap), 130.0, bw, 40.0)
     }
 
-    /// Ряд звёзд счёта раздела (на траве)
-    fn draw_stars_row(&mut self) {
-        let ctx = self.ctx.clone();
-        let shown = (self.state.score as usize).min(8);
-        if shown == 0 {
-            return;
-        }
-        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 650.0, 10.0);
-        }
-    }
-
     fn draw_message(&mut self) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -529,6 +540,8 @@ impl ScheduleApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -536,6 +549,11 @@ impl ScheduleApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Сначала сделай одно дело, потом нажми на следующее — так день становится понятным. В режиме «Мой день» отмечай шаги по порядку: утро, день, вечер. Кнопка «?» напомнит правила.",
+                Self::sound_on(),
+            );
             return;
         }
 

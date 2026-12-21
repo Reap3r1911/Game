@@ -366,6 +366,16 @@ impl SortingApp {
         );
         self.state.task_idx = raw_idx % items.len().max(1);
         self.state.last_item_name = Some(items[self.state.task_idx].name);
+        // Озвучка задания: название предмета (один раз на раунд)
+        crate::common::speak(
+            &format!("Куда положить: {}?", items[self.state.task_idx].name),
+            Self::sound_on(),
+        );
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
     }
 
     /// Правильная категория текущего предмета (индекс в корзинках группы)
@@ -389,6 +399,12 @@ impl SortingApp {
         self.state.hint_active = false;
         self.score_bump_requested = true;
         self.set_message("Отлично! ⭐");
+        // Похвала: серия из 5 шагов завершена — «Ура! Пять звёзд! Отлично!»
+        if self.state.score > 0 && self.state.score % 5 == 0 {
+            crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+        } else {
+            crate::common::speak("Отлично!", Self::sound_on());
+        }
         // Пауза показа результата: корзина подсвечена зелёным 1 секунду,
         // затем новый предмет (карточки заблокированы от повторного нажатия)
         self.next_round_at = Some(js_sys::Date::now() + 1000.0);
@@ -400,8 +416,10 @@ impl SortingApp {
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
             self.set_message("Смотри на зелёную корзину!");
+            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
         } else {
             self.set_message("Попробуй ещё раз!");
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
         }
     }
 
@@ -447,7 +465,9 @@ impl SortingApp {
         self.draw_level_switcher();
         self.draw_task();
         self.draw_baskets();
-        self.draw_stars_row();
+        // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
+        let ctx = self.ctx.clone();
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
         self.draw_message();
 
         // Кнопка «Меню» поверх всего
@@ -633,19 +653,6 @@ impl SortingApp {
         }
     }
 
-    /// Ряд звёзд счёта раздела (на траве)
-    fn draw_stars_row(&mut self) {
-        let ctx = self.ctx.clone();
-        let shown = (self.state.score as usize).min(8);
-        if shown == 0 {
-            return;
-        }
-        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 650.0, 10.0);
-        }
-    }
-
     fn draw_message(&mut self) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -667,6 +674,8 @@ impl SortingApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -674,6 +683,11 @@ impl SortingApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Перетаскивай предмет в нужную корзину или нажимай на предмет, а потом на корзину. Если ошибёшься — ничего страшного, правильная корзина подсветится сама. Кнопка «?» напомнит правила.",
+                Self::sound_on(),
+            );
             return;
         }
 

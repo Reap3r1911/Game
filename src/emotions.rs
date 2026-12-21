@@ -260,6 +260,26 @@ impl EmotionsApp {
             let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
             self.state.order.swap(i, j);
         }
+        // Озвучка задания: текст ситуации (один раз на раунд)
+        match self.state.mode {
+            Mode::WhichEmotion => {
+                crate::common::speak(
+                    &format!("{} Какая эмоция?", EMOTION_SCENES[self.state.emotion_idx].situation),
+                    Self::sound_on(),
+                );
+            }
+            Mode::WhatHelps => {
+                crate::common::speak(
+                    &format!("{} Что поможет?", HELP_SCENES[self.state.help_idx].situation),
+                    Self::sound_on(),
+                );
+            }
+        }
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
     }
 
     /// Варианты текущего сценария в перемешанном порядке
@@ -291,7 +311,24 @@ impl EmotionsApp {
         self.state.wrong_streak = 0;
         self.state.hint_active = false;
         self.score_bump_requested = true;
-        self.set_message("Отлично! ⭐");
+        if self.state.mode == Mode::WhatHelps {
+            // «Что поможет?»: ЛЮБОЙ из трёх спокойных способов — верный выбор
+            // (ребёнок выбирает подходящий именно ему способ успокоиться)
+            self.set_message("Отличный способ! ⭐");
+            if self.state.score > 0 && self.state.score % 5 == 0 {
+                crate::common::speak("Ура! Пять звёзд! Отличный способ!", Self::sound_on());
+            } else {
+                crate::common::speak("Отличный способ!", Self::sound_on());
+            }
+        } else {
+            self.set_message("Отлично! ⭐");
+            // Похвала: серия из 5 шагов завершена — «Ура! Пять звёзд! Отлично!»
+            if self.state.score > 0 && self.state.score % 5 == 0 {
+                crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+            } else {
+                crate::common::speak("Отлично!", Self::sound_on());
+            }
+        }
         // Пауза показа результата: правильный вариант подсвечен зелёным 1 сек,
         // затем новый раунд (карточки заблокированы от повторного нажатия)
         self.next_round_at = Some(js_sys::Date::now() + 1000.0);
@@ -303,14 +340,19 @@ impl EmotionsApp {
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
             self.set_message("Смотри на зелёную карточку!");
+            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
         } else {
             self.set_message("Попробуй ещё раз!");
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
         }
     }
 
-    /// Проверка нажатого варианта (позиция в перемешанном порядке)
+    /// Проверка нажатого варианта (позиция в перемешанном порядке).
+    /// Режим «Какая эмоция?» — единственный правильный ответ; режим
+    /// «Что поможет?» — ЛЮБОЙ из трёх спокойных способов саморегуляции
+    /// засчитывается как верный выбор (все три полезны ребёнку с РАС).
     fn check_option(&mut self, pos: usize) {
-        if pos == self.correct_pos() {
+        if self.state.mode == Mode::WhatHelps || pos == self.correct_pos() {
             self.on_success();
         } else {
             self.on_wrong();
@@ -349,7 +391,8 @@ impl EmotionsApp {
         self.draw_mode_switcher();
         self.draw_task();
         self.draw_options();
-        self.draw_stars_row();
+        // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
         self.draw_message();
 
         // Кнопка «Меню» поверх всего
@@ -511,18 +554,6 @@ impl EmotionsApp {
     }
 
     /// Ряд звёзд счёта раздела (на траве)
-    fn draw_stars_row(&mut self) {
-        let ctx = self.ctx.clone();
-        let shown = (self.state.score as usize).min(8);
-        if shown == 0 {
-            return;
-        }
-        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 650.0, 10.0);
-        }
-    }
-
     fn draw_message(&mut self) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -544,6 +575,8 @@ impl EmotionsApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -551,6 +584,11 @@ impl EmotionsApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Посмотри на лицо и выбери, какая эмоция показана. Во втором режиме выбери, что поможет почувствовать себя лучше. Если ошибёшься — ничего страшного, правильный вариант подсветится сам.",
+                Self::sound_on(),
+            );
             return;
         }
 

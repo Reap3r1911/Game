@@ -263,7 +263,35 @@ impl TrainApp {
         // Запоминаем ответ — следующий раунд не будет с тем же числом
         self.last_answer = Some(self.answer);
 
+        // Озвучка задания: спокойный русский текст примера (один раз на раунд)
+        let op_word = if self.mode == TrainMode::Add { "плюс" } else { "минус" };
+        crate::common::speak(
+            &format!("Сколько будет {} {} {}?", self.cur_a, op_word, self.cur_b),
+            Self::sound_on(),
+        );
+
         self.gen_options();
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
+    }
+
+    /// Тихий режим («Сенсорное спокойствие») — частицы пара не спавнятся
+    fn quiet_mode() -> bool {
+        crate::app_settings().0
+    }
+
+    /// Спокойная похвала при верном ответе: серия из 5 шагов завершена —
+    /// «Ура! Пять звёзд! Отлично!», иначе — «Отлично!»
+    fn praise(&self) {
+        let total = crate::shared_score_total();
+        if total > 0 && total % 5 == 0 {
+            crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+        } else {
+            crate::common::speak("Отлично!", Self::sound_on());
+        }
     }
 
     /// Варианты ответа: correct_answer + два уникальных числа 0..=(max_total+1)
@@ -299,6 +327,8 @@ impl TrainApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -306,6 +336,11 @@ impl TrainApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Считай вместе с весёлым паровозиком! Посмотри на табло: сколько зверьков в вагоне и сколько пришло. Нажимай на кнопку с правильным ответом. Кнопка «?» напомнит правила в любой момент.",
+                Self::sound_on(),
+            );
             return;
         }
 
@@ -369,6 +404,7 @@ impl TrainApp {
             self.score_bump_requested = true;
             self.correct_btn = Some(idx);
             self.set_message("Правильно! ⭐ +1", None);
+            self.praise();
             // Действие происходит ПОСЛЕ верного ответа ребёнка.
             // «Посадка»: зверьки с перрона прыгают в вагон — целевая окошка
             // назначается сразу (иначе window_center(255) даёт координаты за экраном).
@@ -419,6 +455,7 @@ impl TrainApp {
             // Мягкий фидбек: раунд не сбрасывается
             self.wrong_btn = Some((idx, js_sys::Date::now()));
             self.set_message("Попробуй ещё раз!", Some(1200.0));
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
         }
     }
 
@@ -428,8 +465,12 @@ impl TrainApp {
     }
 
     /// Взрыв облачков пара из трубы: пышный и разнонаправленный
-    /// (случайные радиус и скорости через self.rng, а не Date::now)
+    /// (случайные радиус и скорости через self.rng, а не Date::now).
+    /// В тихом режиме («Сенсорное спокойствие») клубы пара не спавнятся.
     fn spawn_steam_burst(&mut self) {
+        if Self::quiet_mode() {
+            return;
+        }
         for _ in 0..8 {
             let r = 5.0 + (self.rng.next_u32() % 9) as f64; // 5..13
             let vx = -25.0 + (self.rng.next_u32() % 51) as f64; // -25..25
@@ -564,34 +605,39 @@ impl TrainApp {
             None => 0.0,
         };
 
-        let assets: *const Assets = shared.assets;
-        let assets = unsafe { &*assets };
-        self.draw_platform(train_x, assets);
-        self.draw_train(train_x, assets);
+        // Ассеты передаём безопасной ковариацией &mut Assets -> &Assets
+        // при передаче аргумента (по аналогии с organs.rs), без unsafe
+        self.draw_platform(train_x, shared.assets);
+        self.draw_train(train_x, shared.assets);
         self.draw_board();
         self.draw_top_ui();
         self.draw_answers();
 
-        // Сообщение: крупная плашка по центру над кнопками
+        // Сообщение: плашка по центру над жетонной доской (единая позиция y=786).
+        // Кнопки ответа заканчиваются на y=758 — плашка рисуется в зазоре 758..786.
         if let Some(msg) = &self.message {
             let good = msg.contains("Правильно");
-            ctx.set_font("bold 28px Arial");
+            ctx.set_font("bold 18px Arial");
             let mw = text_width(&ctx, msg);
             let px = (CANVAS_W - mw) / 2.0 - 16.0;
-            let py = 636.0;
+            let py = 759.0;
             ctx.begin_path();
-            round_rect(&ctx, px, py, mw + 32.0, 46.0, 14.0);
+            round_rect(&ctx, px, py, mw + 32.0, 26.0, 8.0);
             ctx.set_fill_style_str(if good { "#e8f5e9" } else { "#fff3e0" });
             ctx.fill();
             ctx.set_stroke_style_str(if good { "#66bb6a" } else { "#fb8c00" });
             ctx.set_line_width(2.5);
             ctx.stroke();
             ctx.set_fill_style_str(if good { "#2e7d32" } else { "#e65100" });
-            let _ = ctx.fill_text(msg, px + 16.0, py + 31.0);
+            let _ = ctx.fill_text(msg, px + 16.0, py + 19.0);
         }
 
         // Бейдж общего счёта звёзд
         crate::menu::draw_score_badge(shared);
+
+        // Жетонная доска «5 шагов до награды» — свободная нижняя зона под кнопками
+        let ctx = self.ctx.clone();
+        draw_token_board(&ctx, shared.score.total, CANVAS_W / 2.0, 786.0);
 
         // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
         draw_help_button(&ctx);

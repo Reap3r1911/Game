@@ -248,6 +248,26 @@ impl WardrobeApp {
             let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
             self.state.order.swap(i, j);
         }
+        // Озвучка задания: описание погоды или цель рюкзака (один раз на раунд)
+        match self.state.mode {
+            Mode::ByWeather => {
+                crate::common::speak(
+                    &format!("{}, что наденьм?", WEATHER_SCENES[self.state.weather_idx].title),
+                    Self::sound_on(),
+                );
+            }
+            Mode::Backpack => {
+                crate::common::speak(
+                    &format!("{} Что возьмём?", BACKPACK_SCENES[self.state.backpack_idx].title),
+                    Self::sound_on(),
+                );
+            }
+        }
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
     }
 
     /// Варианты текущего сценария в перемешанном порядке
@@ -280,6 +300,12 @@ impl WardrobeApp {
         self.state.hint_active = false;
         self.score_bump_requested = true;
         self.set_message("Отлично! ⭐");
+        // Похвала: серия из 5 шагов завершена — «Ура! Пять звёзд! Отлично!»
+        if self.state.score > 0 && self.state.score % 5 == 0 {
+            crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+        } else {
+            crate::common::speak("Отлично!", Self::sound_on());
+        }
         // Пауза показа результата: правильный вариант подсвечен зелёным 1 сек,
         // затем новый раунд (карточки заблокированы от повторного нажатия)
         self.next_round_at = Some(js_sys::Date::now() + 1000.0);
@@ -291,8 +317,10 @@ impl WardrobeApp {
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
             self.set_message("Смотри на зелёную карточку!");
+            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
         } else {
             self.set_message("Попробуй ещё раз!");
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
         }
     }
 
@@ -343,7 +371,8 @@ impl WardrobeApp {
         self.draw_mode_switcher();
         self.draw_task();
         self.draw_options();
-        self.draw_stars_row();
+        // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
         self.draw_message();
 
         // Кнопка «Меню» поверх всего
@@ -484,19 +513,6 @@ impl WardrobeApp {
         }
     }
 
-    /// Ряд звёзд счёта раздела (на траве)
-    fn draw_stars_row(&mut self) {
-        let ctx = self.ctx.clone();
-        let shown = (self.state.score as usize).min(8);
-        if shown == 0 {
-            return;
-        }
-        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 650.0, 10.0);
-        }
-    }
-
     fn draw_message(&mut self) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -518,6 +534,8 @@ impl WardrobeApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -525,6 +543,11 @@ impl WardrobeApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Посмотри на погоду или цель и выбери подходящую вещь из трёх карточек. Если ошибёшься — ничего страшного, правильная карточка подсветится сама. Кнопка «?» напомнит правила.",
+                Self::sound_on(),
+            );
             return;
         }
 

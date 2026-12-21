@@ -180,6 +180,16 @@ impl OrgansApp {
         }
         self.state.card_idxs = idxs;
         self.state.correct_idx = idxs.iter().position(|&c| c == target).unwrap_or(0);
+        // Озвучка задания: «Найди: <орган>» (один раз на раунд)
+        crate::common::speak(
+            &format!("Найди: {}", ORGANS[target].name),
+            Self::sound_on(),
+        );
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
     }
 
     fn set_message(&mut self, msg: &str) {
@@ -198,6 +208,12 @@ impl OrgansApp {
         self.state.hint_active = false;
         self.score_bump_requested = true;
         self.set_message("Отлично! ⭐");
+        // Похвала: серия из 5 шагов завершена — «Ура! Пять звёзд! Отлично!»
+        if self.state.score > 0 && self.state.score % 5 == 0 {
+            crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+        } else {
+            crate::common::speak("Отлично!", Self::sound_on());
+        }
         // Пауза показа результата: правильный орган виден на человечке 1.2с,
         // затем новый раунд (карточки заблокированы от повторного нажатия)
         self.next_round_at = Some(js_sys::Date::now() + 1200.0);
@@ -209,8 +225,10 @@ impl OrgansApp {
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
             self.set_message("Подсветка покажет, куда положить!");
+            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
         } else {
             self.set_message("Попробуй ещё раз!");
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
         }
     }
 
@@ -235,7 +253,9 @@ impl OrgansApp {
             SubMode::Why => self.draw_why_mode(shared.assets),
         }
 
-        self.draw_stars_row();
+        // Жетонная доска «5 шагов до награды» — нижняя полоса экрана
+        let ctx = self.ctx.clone();
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
         self.draw_message();
 
         self.draw_menu_button();
@@ -691,18 +711,6 @@ impl OrgansApp {
         }
     }
 
-    fn draw_stars_row(&mut self) {
-        let ctx = self.ctx.clone();
-        let shown = (self.state.score as usize).min(8);
-        if shown == 0 {
-            return;
-        }
-        let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 795.0, 9.0);
-        }
-    }
-
     fn draw_message(&mut self) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -713,7 +721,7 @@ impl OrgansApp {
             });
             ctx.set_font("bold 20px Arial");
             let mw = text_width(&ctx, msg);
-            let _ = ctx.fill_text(msg, (CANVAS_W - mw) / 2.0, 775.0);
+            let _ = ctx.fill_text(msg, (CANVAS_W - mw) / 2.0, 758.0);
         }
     }
 
@@ -723,6 +731,8 @@ impl OrgansApp {
         // Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             return;
         }
 
@@ -730,6 +740,11 @@ impl OrgansApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Перетаскивай карточки с органами на нужные места человечка или нажимай на них. Отвечай спокойно — если ошибёшься, правильный орган подсветится сам. Кнопка «?» напомнит правила.",
+                Self::sound_on(),
+            );
             return;
         }
 
@@ -796,6 +811,11 @@ impl OrgansApp {
                 // Ближайший орган в радиусе 40px (почки — до обеих отдельно).
                 if let Some(i) = Self::nearest_organ(x, y) {
                     self.state.selected_organ = Some(i);
+                    // Озвучка: название органа и зачем он нужен
+                    crate::common::speak(
+                        &format!("{}: {}", ORGANS[i].name, ORGANS[i].func),
+                        Self::sound_on(),
+                    );
                     return;
                 }
             }

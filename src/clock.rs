@@ -292,11 +292,13 @@ impl ClockApp {
             self.state.tut_done += 1;
             self.score_bump_requested = true;
             self.set_message("Отлично! ⭐");
+            self.praise();
             self.spawn_victory_stars();
             self.bell_shake = 6.0;
             self.state.run_start = Some(js_sys::Date::now());
         } else {
             // softly: не «ошибка», а мягкая подсказка — правильный вариант зелёной рамкой
+            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
             self.set_message("Смотри на зелёную кнопку!");
         }
         self.redraw_requested = true;
@@ -352,10 +354,10 @@ impl ClockApp {
     }
 
     fn draw_inner(&mut self, shared: &mut crate::SharedRef) {
-        // Ассеты нужны только для отрисовки — берём ссылку и сразу используем,
-        // не удерживая её через мутации app
-        let assets_ptr: *const Assets = shared.assets;
-        let assets = unsafe { &*assets_ptr };
+        // Ассеты нужны только для отрисовки. SharedRef<'a>持有 &mut Assets,
+        // а методы отрисовки требуют &Assets — безопасная ковариация
+        // &mut T -> &T выполняется автоматически при передаче аргумента
+        // (по аналогии с organs.rs), без unsafe-указателей.
         // Небо и земля (цвет неба зависит от времени суток в режиме «Покрутить»)
         {
             let ctx = self.ctx.clone();
@@ -374,7 +376,8 @@ impl ClockApp {
         crate::menu::draw_clouds(shared);
 
         self.draw_top_buttons();
-        self.draw_tower(assets);
+        // &mut Assets ковариантно приводится к &Assets при передаче — безопасно
+        self.draw_tower(shared.assets);
 
         match self.state.mode {
             Mode::SetTime => self.draw_set_time(),
@@ -384,13 +387,39 @@ impl ClockApp {
         }
 
         // Питомец рисуется поверх всего
-        self.draw_mouse_character(assets);
+        self.draw_mouse_character(shared.assets);
 
         // Звёзды-частицы при победе (поверх всего)
-        self.draw_star_particles(assets);
+        self.draw_star_particles(shared.assets);
+
+        // Жетонная доска «5 шагов до награды» — свободная нижняя зона под башней
+        let ctx = self.ctx.clone();
+        draw_token_board(&ctx, self.state.score, CANVAS_W / 2.0, 786.0);
 
         // Бейдж общего счёта звёзд (справа вверху)
         crate::menu::draw_score_badge(shared);
+    }
+
+    /// Тихий режим («Сенсорное спокойствие») — общий флаг из настроек App.
+    /// В тихом режиме не спавнятся разлетающиеся частицы звёзд.
+    fn quiet_mode() -> bool {
+        crate::app_settings().0
+    }
+
+    /// Озвучка включена? (настройки App, снимок на кадр)
+    fn sound_on() -> bool {
+        crate::app_settings().1
+    }
+
+    /// Спокойная похвала при верном ответе: серия из 5 шагов завершена —
+    /// «Ура! Пять звёзд! Отлично!», иначе — «Отлично!»
+    fn praise(&self) {
+        let new_score = self.state.score;
+        if new_score > 0 && new_score % 5 == 0 {
+            crate::common::speak("Ура! Пять звёзд! Отлично!", Self::sound_on());
+        } else {
+            crate::common::speak("Отлично!", Self::sound_on());
+        }
     }
 
     /// Кнопка «🏠» в левом верхнем углу — единый App Bar (тактильная, без серой рамки)
@@ -900,8 +929,8 @@ impl ClockApp {
         // Текущее время — в рамке-бейдже на траве под башней
         self.draw_badge(&format!("Сейчас: {}", self.current_text()), 697.0, "#1565c0", "#e3f2fd"); // сдвинут вниз на 25px — не наезжает на норку и хвост
 
-        self.draw_stars(740.0); // ниже бейджа «Сейчас» (cy=697), чтобы не перекрывались
-        self.draw_message(770.0);
+        // Жетонная доска рисуется в draw_inner на единой позиции y=786
+        self.draw_message(758.0);
 
         // Инструкция
         {
@@ -910,7 +939,7 @@ impl ClockApp {
             ctx.set_font("14px Arial");
             let hint = "Возьми стрелку мышкой и поверни к нужному времени";
             let hw = text_width(&ctx, hint);
-            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 792.0);
+            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 758.0);
         }
     }
 
@@ -924,10 +953,9 @@ impl ClockApp {
         // Кнопки-ответы с числами — видны всегда, никаких ударов/кругов
         self.draw_answer_buttons();
 
-        // Звёзды и сообщение
-        self.draw_stars(678.0);
+        // Сообщение (жетонная доска рисуется в draw_inner на единой позиции y=786)
         if self.state.message.is_some() {
-            self.draw_message(792.0);
+            self.draw_message(758.0);
         } else {
             // Инструкция вместо сообщения (не наезжают)
             let ctx = self.ctx.clone();
@@ -935,7 +963,7 @@ impl ClockApp {
             ctx.set_font("14px Arial");
             let hint = "Посмотри на стрелки и выбери который сейчас час";
             let hw = text_width(&ctx, hint);
-            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 792.0);
+            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 758.0);
         }
     }
 
@@ -964,7 +992,7 @@ impl ClockApp {
             ctx.set_font("14px Arial");
             let hint = "Крути стрелки — посмотри, как меняётся время";
             let hw = text_width(&ctx, hint);
-            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 792.0);
+            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 758.0);
         }
     }
 
@@ -1338,9 +1366,9 @@ impl ClockApp {
             ctx.restore();
         }
 
-        // Сообщение (если было) — поверх кнопок не рисуем, оно автоскрывается
+        // Сообщение (если было) — над жетонной доской y=786, автоскрывается
         if self.state.message.is_some() {
-            self.draw_message(792.0);
+            self.draw_message(758.0);
         }
     }
 
@@ -1432,25 +1460,6 @@ impl ClockApp {
         }
     }
 
-    fn draw_stars(&self, y: f64) {
-        let ctx = self.ctx.clone();
-        let max_show = 8usize;
-        let shown = (self.state.score as usize).min(max_show);
-        if shown == 0 {
-            return;
-        }
-        let start_x = TOWER_CX - (shown as f64 * 28.0) / 2.0 + 14.0;
-        for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, y, 10.0);
-        }
-        if self.state.score > max_show as u32 {
-            ctx.set_fill_style_str("#f9a825");
-            ctx.set_font("bold 17px Arial");
-            let s = format!("×{}", self.state.score);
-            let _ = ctx.fill_text(&s, start_x + shown as f64 * 28.0 + 4.0, y + 6.0);
-        }
-    }
-
     fn draw_message(&mut self, y: f64) {
         if let Some(msg) = &self.state.message {
             let ctx = self.ctx.clone();
@@ -1470,6 +1479,8 @@ impl ClockApp {
         // 0a. Модальное окно подсказки открыто — любое нажатие закрывает его
         if self.show_help {
             self.show_help = false;
+            // Останавливаем озвучку правил, чтобы фраза не звучала поверх задания
+            crate::common::stop_speech();
             self.redraw_requested = true;
             return;
         }
@@ -1478,6 +1489,11 @@ impl ClockApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
+            // Озвучиваем правила модального окна «Как играть?»
+            crate::common::speak(
+                "Посмотри на башню с часами. Поверни стрелки так, чтобы они показывали нужное время из задания сверху. Нажимай на кнопку «?» в любой момент — я напомню, что делать.",
+                Self::sound_on(),
+            );
             self.redraw_requested = true;
             return;
         }
@@ -1504,8 +1520,14 @@ impl ClockApp {
                     self.state.message = None;
                     self.state.run_start = None;
                     match new_mode {
-                        Mode::WhatHour => self.new_what_hour(),
-                        Mode::Tutorial => self.new_tutorial_example(),
+                        Mode::WhatHour => {
+                            self.new_what_hour();
+                            crate::common::speak("Который час?", Self::sound_on());
+                        }
+                        Mode::Tutorial => {
+                            self.new_tutorial_example();
+                            crate::common::speak("Давай поиграем и научимся читать часы", Self::sound_on());
+                        }
                         Mode::Sandbox => {
                             // Свободный режим: стрелки остаются где есть, пружины не мешают.
                             // Отсчёт суток стартует с полудня (12:00): часовая стрелка на 12,
@@ -1523,6 +1545,8 @@ impl ClockApp {
                             self.state.hour_placed = false;
                             self.state.minute_placed = false;
                             self.new_target();
+                            let t = self.target_text();
+                            crate::common::speak(&format!("Поставь время: {}", t), Self::sound_on());
                         }
                     }
                     self.redraw_requested = true;
@@ -1555,6 +1579,8 @@ impl ClockApp {
                 self.state.hour_placed = false;
                 self.state.minute_placed = false;
                 self.new_target();
+                let t = self.target_text();
+                crate::common::speak(&format!("Поставь время: {}", t), Self::sound_on());
                 self.redraw_requested = true;
                 return;
             }
@@ -1699,6 +1725,7 @@ impl ClockApp {
                 self.state.hint_active = false;
                 self.score_bump_requested = true;
                 self.set_message("Отлично! ⭐");
+                self.praise();
                 // Звёзды-частицы при победе + вибрация колокольчика
                 self.spawn_victory_stars();
                 self.bell_shake = 6.0;
@@ -1712,8 +1739,10 @@ impl ClockApp {
                 if self.state.wrong_streak >= 2 {
                     self.state.hint_active = true;
                     self.set_message("Подсветка покажет, куда повернуть стрелку");
+                    crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
                 } else {
                     self.set_message("Попробуй ещё раз!");
+                    crate::common::speak("Попробуй ещё раз", Self::sound_on());
                 }
                 self.redraw_requested = true;
             }
@@ -1725,6 +1754,7 @@ impl ClockApp {
             self.state.score += 1;
             self.score_bump_requested = true;
             self.set_message("Правильно! ⭐");
+            self.praise();
             // Звёзды-частицы + вибрация колокольчика при победе
             self.spawn_victory_stars();
             self.bell_shake = 6.0;
@@ -1732,6 +1762,7 @@ impl ClockApp {
             self.redraw_requested = true;
         } else {
             self.set_message("Попробуй ещё раз!");
+            crate::common::speak("Попробуй ещё раз", Self::sound_on());
             self.redraw_requested = true;
         }
     }
@@ -1766,10 +1797,13 @@ impl ClockApp {
                         self.state.hour_placed = false;
                         self.state.minute_placed = false;
                         self.new_target();
+                        let t = self.target_text();
+                        crate::common::speak(&format!("Поставь время: {}", t), Self::sound_on());
                     }
                     Mode::WhatHour => {
                         self.state.message = None;
                         self.new_what_hour();
+                        crate::common::speak("Который час?", Self::sound_on());
                     }
                     Mode::Sandbox => {
                         self.state.message = None;
@@ -1864,8 +1898,12 @@ impl ClockApp {
         self.draw_with(shared);
     }
 
-    /// Запуск звёзд-частиц при победе (из центра циферблата во все стороны)
+    /// Запуск звёзд-частиц при победе (из центра циферблата во все стороны).
+    /// В тихом режиме («Сенсорное спокойствие») частицы не спавнятся.
     fn spawn_victory_stars(&mut self) {
+        if Self::quiet_mode() {
+            return;
+        }
         for _ in 0..10 {
             let angle = self.rng.next_u32() as f64 / u32::MAX as f64 * std::f64::consts::PI * 2.0;
             let speed = 150.0 + self.rng.next_u32() as f64 / u32::MAX as f64 * 250.0;

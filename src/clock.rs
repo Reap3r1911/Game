@@ -14,6 +14,48 @@ enum Mode {
     Tutorial,  // пошаговая обучалка: 4 шага, без ошибок и стресса
 }
 
+/// Уровень сложности режима «Время»: какие минуты встречаются в заданиях
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Difficulty {
+    OnTheHour, // только ровные часы (:00)
+    Halves,    // часы и половина (:00, :30)
+    Quarters,  // четверти (:00, :15, :30, :45)
+    FiveMin,   // шаг в 5 минут
+}
+
+impl Difficulty {
+    /// Допустимые значения минут (индексы 0..11, умножаем на 5)
+    fn minute_options(&self) -> &'static [u8] {
+        match self {
+            Difficulty::OnTheHour => &[0],
+            Difficulty::Halves => &[0, 6],
+            Difficulty::Quarters => &[0, 3, 6, 9],
+            Difficulty::FiveMin => &[
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+            ],
+        }
+    }
+
+    /// Короткая подпись для кнопки-переключателя
+    fn label(&self) -> &'static str {
+        match self {
+            Difficulty::OnTheHour => ":00",
+            Difficulty::Halves => ":30",
+            Difficulty::Quarters => "1/4",
+            Difficulty::FiveMin => "5 мин",
+        }
+    }
+
+    fn next(&self) -> Self {
+        match self {
+            Difficulty::OnTheHour => Difficulty::Halves,
+            Difficulty::Halves => Difficulty::Quarters,
+            Difficulty::Quarters => Difficulty::FiveMin,
+            Difficulty::FiveMin => Difficulty::OnTheHour,
+        }
+    }
+}
+
 /// Шаг обучалки: 1=часы, 2=минуты, 3=вместе, 4=мини-проверка
 #[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +92,13 @@ struct GameState {
     tut_min: u8,    // 0 или 30 — минуты примера
     tut_step: u8,   // 1..=4 — текущий шаг обучалки
     tut_done: u32,  // сколько мини-проверок обучалки пройдено в сессии (для перехода к половинам)
+
+    /// Уровень сложности режима «Время» (ровные часы -> половины -> четверти -> 5 мин)
+    difficulty: Difficulty,
+    /// Счётчик ошибок подряд в режиме «Время» (мягкая подсказка после 2)
+    wrong_streak: u32,
+    /// Мягкая подсказка активна: подсветить нужную цифру/деление на циферблате
+    hint_active: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,6 +170,9 @@ impl ClockApp {
                 tut_min: 0,
                 tut_step: 1,
                 tut_done: 0,
+                difficulty: Difficulty::OnTheHour,
+                wrong_streak: 0,
+                hint_active: false,
             },
             hour_spring: Spring::new(0.0),
             minute_spring: Spring::new(0.0),
@@ -168,14 +220,16 @@ impl ClockApp {
     }
 
     fn new_target(&mut self) {
-        // Только ровные часы (минуты == 0): ребёнок не путается с промежуточным
-        // положением часовой стрелки при 2:55
+        // Минуты — по уровню сложности; час случайный, без повтора подряд.
+        // При ровных часах минутная стрелка на 12 — ребёнок не путается
+        // с промежуточным положением часовой стрелки.
+        let options = self.state.difficulty.minute_options();
         loop {
             let h = self.rng.range(1, 12); // 1..12 часов
             let h_idx = h % 12; // 12 -> 0
             if h_idx != self.state.target_hour_idx {
                 self.state.target_hour_idx = h_idx;
-                self.state.target_min_idx = 0;
+                self.state.target_min_idx = options[self.rng.next_u32() as usize % options.len()];
                 return;
             }
         }
@@ -411,6 +465,25 @@ impl ClockApp {
             let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
         }
 
+        // Кнопка-переключатель уровня сложности «Время: :00/:30/1⁄4/5 мин»
+        // (справа над башней, под бейджем счёта) — только в режиме «Время»
+        if self.state.mode == Mode::SetTime {
+            let ctx = self.ctx.clone();
+            let (bx, by, bw, bh) = difficulty_rect();
+            ctx.begin_path();
+            round_rect(&ctx, bx, by, bw, bh, 10.0);
+            ctx.set_fill_style_str("#e8f5e9");
+            ctx.fill();
+            ctx.set_stroke_style_str("#66bb6a");
+            ctx.set_line_width(2.0);
+            ctx.stroke();
+            ctx.set_fill_style_str("#1b5e20");
+            ctx.set_font("bold 13px Arial");
+            let label = format!("Время: {}", self.state.difficulty.label());
+            let tw = text_width(&ctx, &label);
+            let _ = ctx.fill_text(&label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        }
+
     }
 
     /// Часы-башня: крыша, корпус, циферблат, окно с маятником, дверь
@@ -629,8 +702,8 @@ impl ClockApp {
 
             let tx = DIAL_CX + angle.cos() * (CLOCK_RADIUS - 30.0);
             let ty = DIAL_CY + angle.sin() * (CLOCK_RADIUS - 30.0);
-            // Цифры в акцентном цвете часовой стрелки — визуальная связка «стрелка -> цифра часа»
-            ctx.set_fill_style_str("#ef6c00");
+            // Цифры часов — синий, как часовая стрелка: визуальная связка «стрелка -> цифра часа»
+            ctx.set_fill_style_str("#1565c0");
             ctx.set_font("bold 19px Arial");
             let s = format!("{}", i);
             let nw = text_width(&ctx, &s);
@@ -638,7 +711,7 @@ impl ClockApp {
         }
 
         // Подсказка минут (00, 05, ... 55) — внутреннее кольцо у циферблата,
-        // связь «часы × 5 = минуты». Цвет как у минутной стрелки (#455a64).
+        // связь «часы × 5 = минуты». Цвет как у минутной стрелки (#2e7d32).
         if self.state.minute_hints {
             let ctx = self.ctx.clone();
             for i in 0..12 {
@@ -647,7 +720,7 @@ impl ClockApp {
                 // больше не наезжают на черточки часовых делений (те укорочены до R-4)
                 let tx = DIAL_CX + angle.cos() * 86.0;
                 let ty = DIAL_CY + angle.sin() * 86.0;
-                ctx.set_fill_style_str("#455a64"); // цвет минутной стрелки
+                ctx.set_fill_style_str("#2e7d32"); // цвет минутной стрелки
                 ctx.set_font("bold 11px Arial");
                 let s = format!("{:02}", i * 5);
                 let nw = text_width(&ctx, &s);
@@ -667,29 +740,51 @@ impl ClockApp {
 
     fn draw_hands(&mut self) {
         let ctx = self.ctx.clone();
-        // Часовая стрелка — яркая акцентная (главная)
+
+        // Сектор пройденного времени: от 12 часов до положения минутной стрелки,
+        // полупрозрачный зелёный (цвет минутной стрелки) — доля часа считывается визуально
+        let m_norm = self.state.minute_angle % 360.0;
+        if m_norm > 0.5 {
+            ctx.save();
+            ctx.set_global_alpha(0.16);
+            ctx.begin_path();
+            ctx.move_to(DIAL_CX, DIAL_CY);
+            let _ = ctx.arc(
+                DIAL_CX,
+                DIAL_CY,
+                CLOCK_RADIUS - 14.0,
+                -std::f64::consts::FRAC_PI_2,
+                m_norm.to_radians() - std::f64::consts::FRAC_PI_2,
+            );
+            ctx.close_path();
+            ctx.set_fill_style_str("#2e7d32");
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // Часовая стрелка — спокойный синий (главная), как цифры часов на циферблате
         let (hx, hy) = self.hand_end(self.state.hour_angle, HOUR_HAND_LEN);
         ctx.begin_path();
         ctx.move_to(DIAL_CX, DIAL_CY);
         ctx.line_to(hx, hy);
         ctx.set_stroke_style_str(if self.state.dragging == Some(Hand::Hour) {
-            "#e65100"
+            "#0d47a1"
         } else {
-            "#ef6c00"
+            "#1565c0"
         });
         ctx.set_line_width(8.5);
         ctx.set_line_cap("round".into());
         ctx.stroke();
 
-        // Минутная стрелка — спокойная сине-серая, кончик не доходит до цифр
+        // Минутная стрелка — спокойный зелёный, кончик не доходит до цифр
         let (mx, my) = self.hand_end(self.state.minute_angle, MINUTE_HAND_LEN);
         ctx.begin_path();
         ctx.move_to(DIAL_CX, DIAL_CY);
         ctx.line_to(mx, my);
         ctx.set_stroke_style_str(if self.state.dragging == Some(Hand::Minute) {
-            "#37474f"
+            "#1b5e20"
         } else {
-            "#455a64"
+            "#2e7d32"
         });
         ctx.set_line_width(4.5);
         ctx.set_line_cap("round".into());
@@ -793,6 +888,17 @@ impl ClockApp {
         );
 
         self.draw_dial();
+
+        // Мягкая подсказка: после 2 ошибок подряд подсветить нужную цифру часа
+        // и минутное деление — ребёнок сам довёл стрелку до цели
+        if self.state.hint_active {
+            let h_angle = (self.state.target_hour_idx as f64) * 30.0;
+            let m_angle = (self.state.target_min_idx as f64) * 30.0;
+            // Ореол на нужной цифре часа (синий — цвет часовой стрелки)
+            self.draw_halo(h_angle, CLOCK_RADIUS - 30.0, "#1565c0");
+            // Ореол на минутном делении (зелёный — цвет минутной стрелки)
+            self.draw_halo(m_angle, 86.0, "#2e7d32");
+        }
 
         // Текущее время — в рамке-бейдже на траве под башней
         self.draw_badge(&format!("Сейчас: {}", self.current_text()), 697.0, "#1565c0", "#e3f2fd"); // сдвинут вниз на 25px — не наезжает на норку и хвост
@@ -1247,7 +1353,7 @@ impl ClockApp {
         ctx.begin_path();
         ctx.move_to(DIAL_CX, DIAL_CY);
         ctx.line_to(hx, hy);
-        ctx.set_stroke_style_str("#ef6c00");
+        ctx.set_stroke_style_str("#1565c0"); // синий — как часовая стрелка в основном режиме
         ctx.set_line_width(8.5);
         ctx.set_line_cap("round".into());
         ctx.stroke();
@@ -1262,7 +1368,7 @@ impl ClockApp {
         ctx.begin_path();
         ctx.move_to(DIAL_CX, DIAL_CY);
         ctx.line_to(mx, my);
-        ctx.set_stroke_style_str("#455a64");
+        ctx.set_stroke_style_str("#2e7d32"); // зелёный — как минутная стрелка в основном режиме
         ctx.set_line_width(4.5);
         ctx.set_line_cap("round".into());
         ctx.stroke();
@@ -1416,6 +1522,25 @@ impl ClockApp {
             }
         }
 
+        // 1c. Кнопка уровня сложности «Время: :00/:30/1⁄4/5 мин»?
+        if self.state.mode == Mode::SetTime {
+            let (bx, by, bw, bh) = difficulty_rect();
+            if point_in_rect(x, y, bx, by, bw, bh) {
+                // Циклически: :00 -> :30 -> 1/4 -> 5 мин -> :00
+                self.state.difficulty = self.state.difficulty.next();
+                self.state.wrong_streak = 0;
+                self.state.hint_active = false;
+                // Новый пример под выбранный уровень
+                self.hour_spring.set_target(0.0);
+                self.minute_spring.set_target(0.0);
+                self.state.hour_placed = false;
+                self.state.minute_placed = false;
+                self.new_target();
+                self.redraw_requested = true;
+                return;
+            }
+        }
+
         // 1c. Режим «Обучение»: кнопка «Дальше →» / «Закрепить! →» внизу,
         // а на шаге 4 — три кнопки мини-проверки (правильная подсвечена зелёным)
         if self.state.mode == Mode::Tutorial && self.run_progress().is_none() {
@@ -1551,6 +1676,8 @@ impl ClockApp {
 
             if h_idx == self.state.target_hour_idx && m_idx == self.state.target_min_idx {
                 self.state.score += 1;
+                self.state.wrong_streak = 0;
+                self.state.hint_active = false;
                 self.score_bump_requested = true;
                 self.set_message("Отлично! ⭐");
                 // Звёзды-частицы при победе + вибрация колокольчика
@@ -1560,7 +1687,15 @@ impl ClockApp {
                 self.state.run_start = Some(js_sys::Date::now());
                 self.redraw_requested = true;
             } else {
-                self.set_message("Попробуй ещё раз!");
+                // Безошибочное обучение: после 2 ошибок подряд — мягкая подсказка,
+                // прогресс не сбрасываем, стрелки остаются где стоят
+                self.state.wrong_streak += 1;
+                if self.state.wrong_streak >= 2 {
+                    self.state.hint_active = true;
+                    self.set_message("Подсветка покажет, куда повернуть стрелку");
+                } else {
+                    self.set_message("Попробуй ещё раз!");
+                }
                 self.redraw_requested = true;
             }
         }

@@ -17,6 +17,7 @@ mod wardrobe;
 mod emotions;
 mod pecs;
 mod odd_one_out;
+mod concepts;
 
 use common::{Assets, Cloud, Rng, Settings, Spring, CANVAS_H, CANVAS_W};
 
@@ -35,6 +36,8 @@ pub enum Screen {
     Pecs(pecs::PecsApp),
     /// «Что лишнее?» — когнитивный тренажёр (Блок C ROADMAP)
     OddOne(odd_one_out::OddOneOutApp),
+    /// «Понятия и сравнение» — базовые понятия и противоположности (Блок C ч.2)
+    Concepts(concepts::ConceptsApp),
 }
 
 /// Общий счётчик звёзд (localStorage) — виден во всех экранах
@@ -289,6 +292,16 @@ impl App {
                         go_menu = true;
                     }
                 }
+                Screen::Concepts(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
                 Screen::Menu => {}
             }
         }
@@ -407,6 +420,16 @@ impl App {
                     menu_scroll_y: self.menu_scroll_y,
                 }),
                 Screen::OddOne(app) => odd_one_out_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
+                Screen::Concepts(app) => concepts_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -545,6 +568,16 @@ impl App {
                     settings: &mut self.settings,
                     menu_scroll_y: self.menu_scroll_y,
                 }),
+                Screen::Concepts(app) => concepts_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                    menu_scroll_y: self.menu_scroll_y,
+                }),
             }
         }
     }
@@ -674,6 +707,15 @@ impl App {
                         self.draw();
                     }
                 }
+                Screen::Concepts(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
             }
         }
         if let Some(s) = new_screen {
@@ -708,6 +750,7 @@ impl App {
             Screen::Emotions(app) => app.on_mouse_move(x, y),
             Screen::Pecs(app) => app.on_mouse_move(x, y),
             Screen::OddOne(app) => app.on_mouse_move(x, y),
+            Screen::Concepts(app) => app.on_mouse_move(x, y),
         }
     }
 
@@ -738,6 +781,7 @@ impl App {
             Screen::Emotions(app) => app.on_mouse_up(),
             Screen::Pecs(app) => app.on_mouse_up(),
             Screen::OddOne(app) => app.on_mouse_up(),
+            Screen::Concepts(app) => app.on_mouse_up(),
         }
     }
 }
@@ -832,6 +876,14 @@ fn odd_one_out_tick(app: &mut odd_one_out::OddOneOutApp, shared: &mut SharedRef)
     app.tick_with(shared);
 }
 
+fn concepts_draw(app: &mut concepts::ConceptsApp, shared: &mut SharedRef) {
+    app.draw_with(shared);
+}
+
+fn concepts_tick(app: &mut concepts::ConceptsApp, shared: &mut SharedRef) {
+    app.tick_with(shared);
+}
+
 // ---------- Модуль меню ----------
 mod menu {
     use super::*;
@@ -852,23 +904,25 @@ mod menu {
         Speech,
         /// «Что лишнее?» — лупа над знаком вопроса (поиск лишнего предмета)
         OddOne,
+        /// «Понятия» — два контрастных круга со стрелками (сравнение)
+        Concepts,
     }
 
     /// Прямоугольники карточек-игр в меню: широкие карточки в 2 колонки
-    /// (10 разделов, по 5 в колонке). x=16/216, w=188, h=98, шаг Y=108,
-    /// старт y=114. Колонка/ряд: col*5+row. Список прокручивается
+    /// (11 разделов, по 6/5 в колонке). x=16/216, w=188, h=98, шаг Y=108,
+    /// старт y=114. Колонка/ряд: col*6+row. Список прокручивается
     /// вертикально (menu_scroll_y), координаты хитбоксов учитывают прокрутку.
     fn card_rect(idx: usize) -> (f64, f64, f64, f64) {
-        let col = idx / 5;
-        let row = idx % 5;
+        let col = idx / 6;
+        let row = idx % 6;
         let x = 16.0 + col as f64 * 200.0;
         (x, 114.0 + row as f64 * 108.0, 188.0, 98.0)
     }
 
-    /// Максимальная прокрутка списка карточек: нижний ряд (конец y=650 в
+    /// Максимальная прокрутка списка карточек: нижний ряд (конец y=758 в
     /// непрокрученном состоянии) поднимается выше холмов травы (~y=640).
     pub fn max_scroll() -> f64 {
-        120.0
+        130.0
     }
 
     /// Кнопки-переключатели настроек в главном меню — строка под App Bar
@@ -946,6 +1000,7 @@ mod menu {
         draw_card(ctx.clone(), card_rect(7), "#f3e5f5", "#7b1fa2", CardIcon::Emotion, "Эмоции", "Чувства и помощь");
         draw_card(ctx.clone(), card_rect(8), "#e8f5e9", "#00695c", CardIcon::Speech, "Карточки просьб", "Сказать что нужно");
         draw_card(ctx.clone(), card_rect(9), "#fff8e1", "#ef6c00", CardIcon::OddOne, "Что лишнее?", "Найди лишний предмет");
+        draw_card(ctx.clone(), card_rect(10), "#e8eaf6", "#303f9f", CardIcon::Concepts, "Понятия", "Большой и маленький");
 
         ctx.restore();
 
@@ -1180,6 +1235,34 @@ mod menu {
                 ctx.set_font("bold 12px Arial");
                 let qw = text_width(&ctx, "?");
                 let _ = ctx.fill_text("?", icon_cx - 3.0 - qw / 2.0, icon_cy + 1.5);
+            }
+            CardIcon::Concepts => {
+                // «Понятия»: два контрастных круга (большой и маленький)
+                // со стрелками сравнения между ними (векторная)
+                ctx.set_fill_style_str("#303f9f");
+                // Большой круг слева
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 7.0, icon_cy, 8.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Маленький круг справа
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx + 8.0, icon_cy + 3.0, 4.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Стрелки сравнения между кругами (↔)
+                ctx.set_stroke_style_str("#7986cb");
+                ctx.set_line_width(1.8);
+                ctx.begin_path();
+                ctx.move_to(icon_cx - 2.0, icon_cy - 8.0);
+                ctx.line_to(icon_cx + 4.0, icon_cy - 8.0);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(icon_cx + 4.0, icon_cy - 8.0);
+                ctx.line_to(icon_cx + 1.5, icon_cy - 10.5);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(icon_cx + 4.0, icon_cy - 8.0);
+                ctx.line_to(icon_cx + 1.5, icon_cy - 5.5);
+                ctx.stroke();
             }
         }
 
@@ -1550,6 +1633,13 @@ mod menu {
                 Err(_) => {}
             }
         }
+        if point_in(x, cy, card_rect(10)) {
+            let ctx = shared.ctx.clone();
+            match concepts::ConceptsApp::new(ctx) {
+                Ok(app) => return Some(Screen::Concepts(app)),
+                Err(_) => {}
+            }
+        }
         None
     }
 
@@ -1611,6 +1701,10 @@ pub fn debug_state() -> String {
                     out.push_str("screen=OddOne|");
                     out.push_str(&o.debug_info());
                 }
+                Screen::Concepts(c) => {
+                    out.push_str("screen=Concepts|");
+                    out.push_str(&c.debug_info());
+                }
             }
             out.push_str(&format!("|total={}", app.score.total));
             out.push_str(&format!("|ticks={}", app.tick_count));
@@ -1649,7 +1743,7 @@ impl ClockGame {
 /// Переключение раздела из JS (верхняя навигация в index.html):
 /// 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы,
 /// 4 = Сортировка, 5 = Расписание, 6 = Погода и вещи, 7 = Эмоции,
-/// 8 = Карточки просьб, 9 = Что лишнее?.
+/// 8 = Карточки просьб, 9 = Что лишнее?, 10 = Понятия.
 /// Возвращает true при успехе.
 #[wasm_bindgen]
 pub fn goto_section(idx: u32) -> bool {
@@ -1671,6 +1765,7 @@ pub fn goto_section(idx: u32) -> bool {
             7 => emotions::EmotionsApp::new(ctx).map(Screen::Emotions).ok(),
             8 => pecs::PecsApp::new(ctx).map(Screen::Pecs).ok(),
             9 => odd_one_out::OddOneOutApp::new(ctx).map(Screen::OddOne).ok(),
+            10 => concepts::ConceptsApp::new(ctx).map(Screen::Concepts).ok(),
             _ => None,
         };
         if let Some(s) = new_screen {

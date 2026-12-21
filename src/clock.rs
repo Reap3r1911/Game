@@ -12,6 +12,36 @@ enum Mode {
     WhatHour,  // который час? выбери число
     Sandbox,   // свободный режим «Покрутить» — без заданий и проверок
     Tutorial,  // пошаговая обучалка: 4 шага, без ошибок и стресса
+    Elapsed,   // сколько времени прошло? (§2 ROADMAP): интервал на циферблате + 4 варианта ответа
+}
+
+/// Уровень сложности режима «Сколько прошло?» (3 ступени для детей с РАС):
+/// Лёгкий — целые часы (+1/+2/+3), Средний — получасы и целые часы,
+/// Сложный — интервалы с переходом через 12 часов, шаг 15/30 минут.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum ElapsedLevel {
+    Easy,
+    Medium,
+    Hard,
+}
+
+impl ElapsedLevel {
+    /// Короткая подпись для кнопки-переключателя (единый стиль «Шаг: ...»)
+    fn label(&self) -> &'static str {
+        match self {
+            ElapsedLevel::Easy => "Лёгкий",
+            ElapsedLevel::Medium => "Средний",
+            ElapsedLevel::Hard => "Сложный",
+        }
+    }
+
+    fn next(&self) -> Self {
+        match self {
+            ElapsedLevel::Easy => ElapsedLevel::Medium,
+            ElapsedLevel::Medium => ElapsedLevel::Hard,
+            ElapsedLevel::Hard => ElapsedLevel::Easy,
+        }
+    }
 }
 
 /// Уровень сложности режима «Время»: какие минуты встречаются в заданиях
@@ -99,6 +129,30 @@ struct GameState {
     wrong_streak: u32,
     /// Мягкая подсказка активна: подсветить нужную цифру/деление на циферблате
     hint_active: bool,
+
+    // ---------- Режим «Сколько прошло?» (§2 ROADMAP) ----------
+    /// Уровень сложности: Лёгкий / Средний / Сложный
+    elapsed_level: ElapsedLevel,
+    /// Начальное время (минуты от 00:00, 0..719)
+    elapsed_start_min: u32,
+    /// Интервал в минутах (то, что нужно найти)
+    elapsed_interval_min: u32,
+    /// Целевое время = start + interval (минуты от 00:00, 0..719)
+    elapsed_target_min: u32,
+    /// Варианты ответа в минутах (4 шт., перемешаны)
+    elapsed_options: [u32; 4],
+    /// Индекс правильного варианта среди options
+    elapsed_correct_idx: usize,
+    /// Ошибки подряд в режиме «Прошло» (мягкая подсказка после 2)
+    elapsed_wrong_streak: u32,
+    /// Мягкая подсказка активна: правильная карточка зелёной рамкой
+    elapsed_hint_active: bool,
+    /// Пауза показа результата после верного ответа (1.0 сек)
+    elapsed_next_round_at: Option<f64>,
+    /// Колода (Shuffle Bag) интервалов — без повторов подряд
+    elapsed_deck: Vec<u32>,
+    /// Последний использованный интервал (для проверки «не подряд»)
+    elapsed_last_interval: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -176,6 +230,17 @@ impl ClockApp {
                 difficulty: Difficulty::OnTheHour,
                 wrong_streak: 0,
                 hint_active: false,
+                elapsed_level: ElapsedLevel::Easy,
+                elapsed_start_min: 0,
+                elapsed_interval_min: 60,
+                elapsed_target_min: 60,
+                elapsed_options: [60, 120, 180, 240],
+                elapsed_correct_idx: 0,
+                elapsed_wrong_streak: 0,
+                elapsed_hint_active: false,
+                elapsed_next_round_at: None,
+                elapsed_deck: Vec::new(),
+                elapsed_last_interval: None,
             },
             hour_spring: Spring::new(0.0),
             minute_spring: Spring::new(0.0),
@@ -247,6 +312,181 @@ impl ClockApp {
         self.hour_spring.set_target(h_idx as f64 * 30.0);
         self.minute_spring.set_target(0.0);
         self.state.answers_shown = false;
+    }
+
+    // ---------- Режим «Сколько прошло?» (§2 ROADMAP) ----------
+
+    /// Интервалы по уровню сложности (в минутах):
+    /// Лёгкий — целые часы +1/+2/+3; Средний — получасы и целые часы;
+    /// Сложный — шаг 15/30 минут с переходом через 12 часов.
+    fn elapsed_intervals(level: ElapsedLevel) -> &'static [u32] {
+        match level {
+            ElapsedLevel::Easy => &[60, 120, 180],
+            ElapsedLevel::Medium => &[30, 60, 90, 120],
+            ElapsedLevel::Hard => &[15, 30, 45, 60, 90, 120],
+        }
+    }
+
+    /// Извлечение интервала из колоды (Shuffle Bag): без повторов подряд
+    fn elapsed_next_interval(&mut self) -> u32 {
+        let intervals = Self::elapsed_intervals(self.state.elapsed_level);
+        if self.state.elapsed_deck.is_empty() {
+            self.state.elapsed_deck = intervals.to_vec();
+            // Фишер–Йетс
+            for i in (1..intervals.len()).rev() {
+                let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
+                self.state.elapsed_deck.swap(i, j);
+            }
+            // Верхний элемент не должен совпадать с последним использованным
+            if intervals.len() > 1 {
+                if let Some(last) = self.state.elapsed_last_interval {
+                    if *self.state.elapsed_deck.last().unwrap() == last {
+                        self.state.elapsed_deck.swap(0, intervals.len() - 1);
+                    }
+                }
+            }
+        }
+        let v = self.state.elapsed_deck.pop().unwrap_or(60);
+        self.state.elapsed_last_interval = Some(v);
+        v
+    }
+
+    /// Новый раунд «Сколько прошло?»: интервал из колоды, случайное начало,
+    /// 4 варианта ответа (правильный + 3 соседних), стрелки на начальное время.
+    fn new_elapsed(&mut self) {
+        let interval = self.elapsed_next_interval();
+        // Случайное начало: кратно 5 минутам, чтобы стрелки стояли ровно
+        let start = (self.rng.next_u32() % 144) * 5; // 0..715
+        let target = (start + interval) % 720;
+
+        // Варианты: правильный интервал + 3 соседних (уникальные, > 0)
+        let mut opts = [interval, interval.saturating_add(60), interval.saturating_sub(30), interval.saturating_add(30)];
+        // Нормализация: все > 0 и уникальные
+        for o in opts.iter_mut() {
+            if *o == 0 {
+                *o = interval;
+            }
+        }
+        let mut uniq: Vec<u32> = Vec::new();
+        for o in opts.iter() {
+            if !uniq.contains(o) {
+                uniq.push(*o);
+            }
+        }
+        // Добиваем до 4 уникальных соседними значениями
+        let mut extra = interval.saturating_add(15);
+        while uniq.len() < 4 {
+            if !uniq.contains(&extra) {
+                uniq.push(extra);
+            }
+            extra = extra.saturating_add(15);
+            if extra == 0 {
+                break;
+            }
+        }
+        // Перемешиваем (Фишер–Йетс)
+        for i in (1..4).rev() {
+            let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
+            uniq.swap(i, j);
+        }
+        let correct_idx = uniq.iter().position(|&o| o == interval).unwrap_or(0);
+
+        self.state.elapsed_start_min = start;
+        self.state.elapsed_interval_min = interval;
+        self.state.elapsed_target_min = target;
+        self.state.elapsed_options = [uniq[0], uniq[1], uniq[2], uniq[3]];
+        self.state.elapsed_correct_idx = correct_idx;
+        self.state.elapsed_wrong_streak = 0;
+        self.state.elapsed_hint_active = false;
+        self.state.elapsed_next_round_at = None;
+
+        // Стрелки на начальное время (пружина плавно доводит)
+        let h_angle = (start as f64 / 60.0) * 30.0; // 30° за час
+        let m_angle = (start % 60) as f64 * 6.0;
+        self.hour_spring.set_target(h_angle);
+        self.minute_spring.set_target(m_angle);
+
+        // Озвучка задания: «Было X часов, стало Y часов. Сколько времени прошло?»
+        let text = format!(
+            "Было {}, стало {}. Сколько времени прошло?",
+            Self::elapsed_time_words(start),
+            Self::elapsed_time_words(target)
+        );
+        crate::common::speak(&text, Self::sound_on());
+    }
+
+    /// Время в минутах -> «X:XX» (цифровой формат для карточки задания)
+    fn elapsed_time_text(min: u32) -> String {
+        format!("{}:{:02}", min / 60, min % 60)
+    }
+
+    /// Время в минутах -> слова для озвучки («три часа», «два тридцать»)
+    fn elapsed_time_words(min: u32) -> String {
+        let h = min / 60;
+        let m = min % 60;
+        let hour_word = match h {
+            0 => "двенадцать".to_string(),
+            1 => "один".to_string(),
+            2 => "два".to_string(),
+            3 => "три".to_string(),
+            4 => "четыре".to_string(),
+            5 => "пять".to_string(),
+            6 => "шесть".to_string(),
+            7 => "семь".to_string(),
+            8 => "восемь".to_string(),
+            9 => "девять".to_string(),
+            10 => "десять".to_string(),
+            11 => "одиннадцать".to_string(),
+            _ => "двенадцать".to_string(),
+        };
+        if m == 0 {
+            format!("{} часов", hour_word)
+        } else if m == 30 {
+            format!("{} тридцать", hour_word)
+        } else {
+            format!("{} {}", hour_word, m)
+        }
+    }
+
+    /// Интервал в минутах -> подпись варианта ответа («1 час», «30 мин», «1 ч 30 мин»)
+    fn elapsed_option_label(min: u32) -> String {
+        let h = min / 60;
+        let m = min % 60;
+        match (h, m) {
+            (0, _) => format!("{} мин", min),
+            (_, 0) if h == 1 => "1 час".to_string(),
+            (_, 0) => format!("{} часа", h),
+            (_, 30) if h == 1 => "1 ч 30 мин".to_string(),
+            (_, 30) => format!("{} ч 30 мин", h),
+            _ => format!("{} ч {} мин", h, m),
+        }
+    }
+
+    /// Проверка нажатого варианта ответа (индекс 0..3)
+    fn check_elapsed(&mut self, idx: usize) {
+        if idx == self.state.elapsed_correct_idx {
+            // Верно: +1 звезда, пауза 1.0с с зелёной подсветкой правильной карточки
+            self.state.score += 1;
+            self.state.elapsed_wrong_streak = 0;
+            self.state.elapsed_hint_active = false;
+            self.score_bump_requested = true;
+            self.set_message("Отлично! ⭐");
+            self.praise();
+            self.spawn_victory_stars();
+            self.bell_shake = 6.0;
+            self.state.elapsed_next_round_at = Some(js_sys::Date::now() + 1000.0);
+        } else {
+            // Безошибочное обучение: после 2 ошибок — мягкая зелёная подсветка
+            self.state.elapsed_wrong_streak += 1;
+            if self.state.elapsed_wrong_streak >= 2 {
+                self.state.elapsed_hint_active = true;
+                self.set_message("Смотри на зелёную карточку!");
+                crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
+            } else {
+                self.set_message("Попробуй ещё раз!");
+                crate::common::speak("Попробуй ещё раз", Self::sound_on());
+            }
+        }
     }
 
     /// Новый пример для обучалки: сначала ровные часы (1:00..12:00),
@@ -344,10 +584,14 @@ impl ClockApp {
         draw_help_button(&ctx);
         // Модальное окно подсказки — поверх всего
         if self.show_help {
+            let help_text = match self.state.mode {
+                Mode::Elapsed => "Посмотри на карточку задания сверху: было одно время, стало другое. Сколько времени прошло между ними? Выбери ответ на карточке внизу. Если ошибёшься — ничего страшного: после двух попыток нужная карточка подсветится зелёным.",
+                _ => "Посмотри на башню с часами. Поверни стрелки так, чтобы они показывали нужное время из задания сверху. Нажимай на кнопку «?» в любой момент — я напомню, что делать.",
+            };
             draw_help_modal(
                 &ctx,
                 "Как играть?",
-                "Посмотри на башню с часами. Поверни стрелки так, чтобы они показывали нужное время из задания сверху. Нажимай на кнопку «?» в любой момент — я напомню, что делать.",
+                help_text,
             );
         }
         self.draw_menu_button();
@@ -363,8 +607,10 @@ impl ClockApp {
             let ctx = self.ctx.clone();
             ctx.set_fill_style_str(&self.sky_color());
             ctx.fill_rect(0.0, 0.0, CANVAS_W, CANVAS_H);
+            // Трава — до самого низа экрана: башня с цоколем стоит на ней,
+            // а не «висит» в воздухе (цоколь y=690..735 уходит за линию холмов)
             ctx.set_fill_style_str(&self.grass_color());
-            ctx.fill_rect(0.0, TOWER_BOTTOM + 18.0, CANVAS_W, CANVAS_H - TOWER_BOTTOM - 18.0);
+            ctx.fill_rect(0.0, 640.0, CANVAS_W, CANVAS_H - 640.0);
         }
 
         // Ночное небо: полумесяц и звёздочки с плавной прозрачностью (smoothstep)
@@ -384,6 +630,7 @@ impl ClockApp {
             Mode::WhatHour => self.draw_what_hour_mode(),
             Mode::Sandbox => self.draw_sandbox_mode(),
             Mode::Tutorial => self.draw_tutorial_mode(),
+            Mode::Elapsed => self.draw_elapsed_mode(),
         }
 
         // Питомец рисуется поверх всего
@@ -473,13 +720,15 @@ impl ClockApp {
         }
 
         // Единый сегментированный переключатель режимов (подложка-капсула +
-        // активная вкладка #1976d2 с белым текстом)
-        let labels = ["Время", "Час?", "Крутить", "Учебник"];
+        // активная вкладка #1976d2 с белым текстом). 5 вкладок: «Время»,
+        // «Час?», «Крутить», «Учебник» и «Прошло» (§2 ROADMAP).
+        let labels = ["Время", "Час?", "Крутить", "Учебник", "Прошло"];
         let active = match self.state.mode {
             Mode::SetTime => 0,
             Mode::WhatHour => 1,
             Mode::Sandbox => 2,
             Mode::Tutorial => 3,
+            Mode::Elapsed => 4,
         };
         {
             let ctx = self.ctx.clone();
@@ -514,6 +763,19 @@ impl ClockApp {
             let _ = ctx.fill_text(&label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
         }
 
+        // Кнопка-переключатель уровня «Лёгкий / Средний / Сложный» —
+        // только в режиме «Прошло» (единая позиция difficulty_rect)
+        if self.state.mode == Mode::Elapsed {
+            let ctx = self.ctx.clone();
+            let (bx, by, bw, bh) = difficulty_rect();
+            draw_tactile_card(&ctx, bx, by, bw, bh, 10.0, "#e8f5e9", "#a5d6a7");
+            ctx.set_fill_style_str("#1b5e20");
+            ctx.set_font("bold 13px Arial");
+            let label = self.state.elapsed_level.label();
+            let tw = text_width(&ctx, &label);
+            let _ = ctx.fill_text(&label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        }
+
     }
 
     /// Часы-башня: крыша, корпус, циферблат, окно с маятником, дверь
@@ -521,64 +783,83 @@ impl ClockApp {
         let ctx = self.ctx.clone();
         let left = TOWER_CX - TOWER_HW;
         let right = TOWER_CX + TOWER_HW;
+        // Низ корпуса продлён до y=735 — за линию зелёных холмов, чтобы
+        // башня уверенно стояла на земле (раньше низ был на y=668 и «висел»)
+        let body_bottom = 735.0;
 
-        // Тень башни на земле
+        // Тень башни на земле (под цоколем)
         ctx.begin_path();
-        let _ = ctx.ellipse(TOWER_CX, TOWER_BOTTOM + 26.0, TOWER_HW + 30.0, 14.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.ellipse(TOWER_CX, body_bottom + 14.0, TOWER_HW + 30.0, 12.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str("#81c784");
         ctx.fill();
 
-        // Корпус башни (кирпично-розоватый, как в мультике)
-        ctx.set_fill_style_str("#e8a87c");
-        ctx.fill_rect(left, TOWER_TOP, TOWER_HW * 2.0, TOWER_BOTTOM - TOWER_TOP);
+        // Корпус башни — тёплый песочно-кремовый камень сказочной ратуши
+        ctx.set_fill_style_str("#f5ebd6");
+        ctx.fill_rect(left, TOWER_TOP, TOWER_HW * 2.0, body_bottom - TOWER_TOP);
 
-        // Кирпичная кладка (лёгкая текстура)
-        ctx.set_stroke_style_str("#d99a6c");
-        ctx.set_line_width(1.0);
-        let mut y = TOWER_TOP + 26.0;
-        let mut row = 0;
-        while y < TOWER_BOTTOM - 8.0 {
-            ctx.begin_path();
-            ctx.move_to(left + 4.0, y);
-            ctx.line_to(right - 4.0, y);
-            ctx.stroke();
-            // вертикальные швы со смещением ряда
-            let offset = if row % 2 == 0 { 30.0 } else { 65.0 };
-            let mut x = left + offset;
-            while x < right - 8.0 {
-                ctx.begin_path();
-                ctx.move_to(x, y);
-                ctx.line_to(x, y + 26.0);
-                ctx.stroke();
-                x += 70.0;
-            }
-            y += 26.0;
-            row += 1;
-        }
-
-        // Боковые края (тени)
-        ctx.set_stroke_style_str("#bf7b52");
+        // Мягкая рамка стен (тёплый песочный бордюр)
+        ctx.set_stroke_style_str("#e0d0b0");
         ctx.set_line_width(3.0);
         ctx.begin_path();
-        ctx.move_to(left, TOWER_TOP);
-        ctx.line_to(left, TOWER_BOTTOM);
+        ctx.move_to(left + 1.5, TOWER_TOP);
+        ctx.line_to(left + 1.5, body_bottom);
         ctx.stroke();
         ctx.begin_path();
-        ctx.move_to(right, TOWER_TOP);
-        ctx.line_to(right, TOWER_BOTTOM);
+        ctx.move_to(right - 1.5, TOWER_TOP);
+        ctx.line_to(right - 1.5, body_bottom);
         ctx.stroke();
 
-        // Крыша (конус, как у башни с часами)
+        // Декоративные камни по краям стен (вместо тёмной плотной кирпичной сетки):
+        // два ряда аккуратных овальных камушков у левого и правого края
+        let stone_rows = [TOWER_TOP + 40.0, TOWER_TOP + 130.0];
+        for (row_i, sy) in stone_rows.iter().enumerate() {
+            for side in 0..2 {
+                let sx = if side == 0 { left + 16.0 } else { right - 16.0 };
+                ctx.begin_path();
+                let _ = ctx.ellipse(sx, *sy + row_i as f64 * 6.0, 9.0, 6.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str("#e8d9bd");
+                ctx.fill();
+                ctx.set_stroke_style_str("#d4c3a1");
+                ctx.set_line_width(1.5);
+                ctx.stroke();
+            }
+        }
+
+        // Каменный цоколь-фундамент внизу: башня стоит на траве
+        let plinth_top = 690.0;
+        ctx.begin_path();
+        round_rect(&ctx, left - 14.0, plinth_top, TOWER_HW * 2.0 + 28.0, body_bottom - plinth_top, 10.0);
+        ctx.set_fill_style_str("#cfc4b4");
+        ctx.fill();
+        ctx.set_stroke_style_str("#9e9282");
+        ctx.set_line_width(3.0);
+        ctx.stroke();
+        // Мягкий верхний бортик цоколя (тень под корпусом)
+        ctx.begin_path();
+        round_rect(&ctx, left - 14.0, plinth_top, TOWER_HW * 2.0 + 28.0, 8.0, 6.0);
+        ctx.set_fill_style_str("#bdb09e");
+        ctx.fill();
+
+        // Крыша (конус, как у башни с часами) — тёплая терракота с выступающим
+        // деревянным карнизом по нижнему краю
         let roof_apex_y = TOWER_TOP - ROOF_H;
         ctx.begin_path();
         ctx.move_to(left - 18.0, TOWER_TOP + 4.0);
         ctx.line_to(TOWER_CX, roof_apex_y);
         ctx.line_to(right + 18.0, TOWER_TOP + 4.0);
         ctx.close_path();
-        ctx.set_fill_style_str("#c0392b");
+        ctx.set_fill_style_str("#c85a32");
         ctx.fill();
-        ctx.set_stroke_style_str("#96281b");
+        ctx.set_stroke_style_str("#9e4526");
         ctx.set_line_width(3.0);
+        ctx.stroke();
+        // Выступающий деревянный карниз (тёмно-терракотовая планка под крышей)
+        ctx.begin_path();
+        round_rect(&ctx, left - 24.0, TOWER_TOP + 2.0, TOWER_HW * 2.0 + 48.0, 10.0, 4.0);
+        ctx.set_fill_style_str("#a84a28");
+        ctx.fill();
+        ctx.set_stroke_style_str("#7e3a20");
+        ctx.set_line_width(2.0);
         ctx.stroke();
 
         // Шпиль с колокольчиком (вибрирует при забеге питомца — bell_shake затухает)
@@ -648,15 +929,15 @@ impl ClockApp {
         ctx.fill();
         ctx.restore();
 
-        // Дверь внизу башни (арка)
+        // Дверь внизу башни (арка) — в уровне цоколя, выше плашки «Сейчас:»
         let door_w = 56.0;
         let door_h = 78.0;
-        let door_top = TOWER_BOTTOM - door_h;
+        let door_top = plinth_top - door_h;
         ctx.begin_path();
-        ctx.move_to(TOWER_CX - door_w / 2.0, TOWER_BOTTOM);
+        ctx.move_to(TOWER_CX - door_w / 2.0, plinth_top);
         ctx.line_to(TOWER_CX - door_w / 2.0, door_top + door_w / 2.0);
         let _ = ctx.arc(TOWER_CX, door_top + door_w / 2.0, door_w / 2.0, std::f64::consts::PI, 0.0);
-        ctx.line_to(TOWER_CX + door_w / 2.0, TOWER_BOTTOM);
+        ctx.line_to(TOWER_CX + door_w / 2.0, plinth_top);
         ctx.close_path();
         ctx.set_fill_style_str("#6d4c33");
         ctx.fill();
@@ -694,10 +975,10 @@ impl ClockApp {
         ctx.set_line_width(2.0);
         ctx.stroke();
 
-        // Рамка окна
+        // Рамка окна — тёплая золотисто-деревянная
         ctx.begin_path();
         round_rect(&ctx, TOWER_CX - win_w / 2.0, win_cy - win_h / 2.0, win_w, win_h, 30.0);
-        ctx.set_stroke_style_str("#8d5a3b");
+        ctx.set_stroke_style_str("#e2b04a");
         ctx.set_line_width(4.0);
         ctx.stroke();
     }
@@ -729,13 +1010,13 @@ impl ClockApp {
             ctx.stroke();
         }
 
-        // Цифры часов 1..12 на радиусе CLOCK_RADIUS - 25 (крупные, синие —
-        // визуальная связка «стрелка -> цифра часа»)
+        // Цифры часов 1..12 на радиусе CLOCK_RADIUS - 25 (крупные, КРАСНЫЕ —
+        // визуальная связка «короткая красная стрелка -> красные цифры часа»)
         for i in 1..=12 {
             let angle = (i as f64 * 30.0 - 90.0).to_radians();
             let tx = DIAL_CX + angle.cos() * (CLOCK_RADIUS - 25.0);
             let ty = DIAL_CY + angle.sin() * (CLOCK_RADIUS - 25.0);
-            ctx.set_fill_style_str("#1565c0");
+            ctx.set_fill_style_str("#c62828"); // красный — в тон часовой стрелке
             ctx.set_font("bold 20px Arial");
             let s = format!("{}", i);
             let nw = text_width(&ctx, &s);
@@ -744,40 +1025,52 @@ impl ClockApp {
 
         // Минутные подсказки (00, 05, ... 55) — СНАРУЖИ ободка на радиусе
         // CLOCK_RADIUS + 28: внутри циферблата не тесно, связь «часы × 5 = минуты»
-        // сохраняется. Цвет как у минутной стрелки (#2e7d32).
+        // сохраняется. Синий цвет как у минутной стрелки (#1565c0), каждая цифра
+        // — в светлой круглой плашке (r=13) с тонкой синей обводкой, чтобы не
+        // сливались с крышей, кирпичами и маятником башни.
         if self.state.minute_hints {
             let ctx = self.ctx.clone();
             for i in 0..12 {
                 let angle = (i as f64 * 30.0 - 90.0).to_radians();
                 let tx = DIAL_CX + angle.cos() * (CLOCK_RADIUS + 28.0);
                 let ty = DIAL_CY + angle.sin() * (CLOCK_RADIUS + 28.0);
-                ctx.set_fill_style_str("#2e7d32"); // цвет минутной стрелки
+                // Светлая круглая плашка под цифрой минут
+                ctx.begin_path();
+                let _ = ctx.arc(tx, ty - 4.0, 13.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str("rgba(255,255,255,0.94)");
+                ctx.fill();
+                ctx.set_stroke_style_str("#1565c0");
+                ctx.set_line_width(1.5);
+                ctx.stroke();
+                // Цифра минут — синим, в тон длинной минутной стрелке
+                ctx.set_fill_style_str("#1565c0");
                 ctx.set_font("bold 11px Arial");
                 let s = format!("{:02}", i * 5);
                 let nw = text_width(&ctx, &s);
-                let _ = ctx.fill_text(&s, tx - nw / 2.0, ty + 4.0);
+                let _ = ctx.fill_text(&s, tx - nw / 2.0, ty + 0.5);
             }
         }
 
         self.draw_hands();
-
-        // Центральная точка
-        let ctx = self.ctx.clone();
-        ctx.begin_path();
-        let _ = ctx.arc(DIAL_CX, DIAL_CY, 8.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_str("#333333");
-        ctx.fill();
     }
 
+    /// Стрелки с педагогическим цветовым кодированием «Стрелка ↔ Её цифры»:
+    /// - короткая ЧАСОВАЯ — красная #e53935, широкая 13px, ~52% радиуса,
+    ///   с выразительным наконечником-стрелкой (указывает на красные цифры часов);
+    /// - длинная МИНУТНАЯ — синяя #1e88e5, узкая 6px, ~82% радиуса (доходит
+    ///   до шкалы минут), с тонким наконечником (синие цифры минут в плашках);
+    /// - многослойный центр оси: красный круг r=12 под часовой, синий r=7 под
+    ///   минутной, светлая точка r=3 в самом центре — стрелки не сливаются
+    ///   даже ровно на 12:00 (разная ширина, длина и двойной центр).
     fn draw_hands(&mut self) {
         let ctx = self.ctx.clone();
 
         // Сектор пройденного времени: от 12 часов до положения минутной стрелки,
-        // полупрозрачный зелёный (цвет минутной стрелки) — доля часа считывается визуально
+        // полупрозрачный синий (цвет минутной стрелки) — доля часа считывается визуально
         let m_norm = self.state.minute_angle % 360.0;
         if m_norm > 0.5 {
             ctx.save();
-            ctx.set_global_alpha(0.16);
+            ctx.set_global_alpha(0.14);
             ctx.begin_path();
             ctx.move_to(DIAL_CX, DIAL_CY);
             let _ = ctx.arc(
@@ -788,36 +1081,98 @@ impl ClockApp {
                 m_norm.to_radians() - std::f64::consts::FRAC_PI_2,
             );
             ctx.close_path();
-            ctx.set_fill_style_str("#2e7d32");
+            ctx.set_fill_style_str("#1e88e5");
             ctx.fill();
             ctx.restore();
         }
 
-        // Часовая стрелка — спокойный синий (главная), как цифры часов на циферблате
-        let (hx, hy) = self.hand_end(self.state.hour_angle, HOUR_HAND_LEN);
+        // 1. Часовая стрелка — короткая, широкая, красная, с наконечником-стрелкой
+        let h_color = if self.state.dragging == Some(Hand::Hour) { "#b71c1c" } else { "#e53935" };
+        Self::draw_hour_hand(&ctx, self.state.hour_angle, h_color);
+
+        // 2. Красный центральный круг часовой стрелки (r=12) — под минутной
+        ctx.begin_path();
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, 12.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#c62828");
+        ctx.fill();
+
+        // 3. Минутная стрелка — длинная, узкая, синяя, с тонким наконечником
+        let m_color = if self.state.dragging == Some(Hand::Minute) { "#0d47a1" } else { "#1e88e5" };
+        Self::draw_minute_hand(&ctx, self.state.minute_angle, m_color);
+
+        // 4. Синий центральный круг минутной стрелки (r=7) — поверх красного
+        ctx.begin_path();
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, 7.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#1565c0");
+        ctx.fill();
+
+        // 5. Светлая точка в самом центре оси (r=3)
+        ctx.begin_path();
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, 3.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#ffffff");
+        ctx.fill();
+    }
+
+    /// Короткая часовая стрелка: красная, широкая (13px), ~52% радиуса,
+    /// с выразительным наконечником-стрелкой. Рисуется от центра к углу angle.
+    fn draw_hour_hand(ctx: &CanvasRenderingContext2d, angle_deg: f64, color: &str) {
+        let len = CLOCK_RADIUS * 0.52; // ~52% радиуса — короткая
+        let rad = (angle_deg - 90.0).to_radians();
+        let dir_x = rad.cos();
+        let dir_y = rad.sin();
+        // Перпендикуляр для ширины основания
+        let perp_x = -dir_y;
+        let perp_y = dir_x;
+        // Наконечник-стрелка: основание стрелки отступает на 16px от кончика
+        let tip_x = DIAL_CX + dir_x * len;
+        let tip_y = DIAL_CY + dir_y * len;
+        let base_x = DIAL_CX + dir_x * (len - 16.0);
+        let base_y = DIAL_CY + dir_y * (len - 16.0);
+        // Треугольный наконечник (широкий — выразительный указатель)
+        ctx.begin_path();
+        ctx.move_to(tip_x, tip_y);
+        ctx.line_to(base_x + perp_x * 9.0, base_y + perp_y * 9.0);
+        ctx.line_to(base_x - perp_x * 9.0, base_y - perp_y * 9.0);
+        ctx.close_path();
+        ctx.set_fill_style_str(color);
+        ctx.fill();
+        // Широкая стержневая часть (13px) от центра до основания наконечника
         ctx.begin_path();
         ctx.move_to(DIAL_CX, DIAL_CY);
-        ctx.line_to(hx, hy);
-        ctx.set_stroke_style_str(if self.state.dragging == Some(Hand::Hour) {
-            "#0d47a1"
-        } else {
-            "#1565c0"
-        });
-        ctx.set_line_width(8.5);
+        ctx.line_to(base_x, base_y);
+        ctx.set_stroke_style_str(color);
+        ctx.set_line_width(13.0);
         ctx.set_line_cap("round".into());
         ctx.stroke();
+    }
 
-        // Минутная стрелка — спокойный зелёный, кончик не доходит до цифр
-        let (mx, my) = self.hand_end(self.state.minute_angle, MINUTE_HAND_LEN);
+    /// Длинная минутная стрелка: синяя, узкая (6px), ~82% радиуса (доходит
+    /// до шкалы минут), с тонким наконечником-стрелкой.
+    fn draw_minute_hand(ctx: &CanvasRenderingContext2d, angle_deg: f64, color: &str) {
+        let len = CLOCK_RADIUS * 0.82; // ~82% радиуса — доходит до минутной шкалы
+        let rad = (angle_deg - 90.0).to_radians();
+        let dir_x = rad.cos();
+        let dir_y = rad.sin();
+        let perp_x = -dir_y;
+        let perp_y = dir_x;
+        // Тонкий наконечник: основание отступает на 12px от кончика
+        let tip_x = DIAL_CX + dir_x * len;
+        let tip_y = DIAL_CY + dir_y * len;
+        let base_x = DIAL_CX + dir_x * (len - 12.0);
+        let base_y = DIAL_CY + dir_y * (len - 12.0);
+        ctx.begin_path();
+        ctx.move_to(tip_x, tip_y);
+        ctx.line_to(base_x + perp_x * 5.0, base_y + perp_y * 5.0);
+        ctx.line_to(base_x - perp_x * 5.0, base_y - perp_y * 5.0);
+        ctx.close_path();
+        ctx.set_fill_style_str(color);
+        ctx.fill();
+        // Узкий стержень (6px) от центра до основания наконечника
         ctx.begin_path();
         ctx.move_to(DIAL_CX, DIAL_CY);
-        ctx.line_to(mx, my);
-        ctx.set_stroke_style_str(if self.state.dragging == Some(Hand::Minute) {
-            "#1b5e20"
-        } else {
-            "#2e7d32"
-        });
-        ctx.set_line_width(4.5);
+        ctx.line_to(base_x, base_y);
+        ctx.set_stroke_style_str(color);
+        ctx.set_line_width(6.0);
         ctx.set_line_cap("round".into());
         ctx.stroke();
     }
@@ -837,14 +1192,14 @@ impl ClockApp {
     /// 0.66-0.88: спуск по ПРАВОЙ боковой грани до нижнего правого угла
     /// 0.88-1.00:沿 земли обратно в НОРКУ
     fn mouse_path_point(&self, t: f64) -> (f64, f64, f64) {
-        // Норка: у ЛЕВОЙ нижней части башни (на траве)
-        let burrow = (TOWER_CX - TOWER_HW + 35.0, TOWER_BOTTOM + 18.0);
+        // Норка: ровно на уровне стыка цоколя и травы (y≈725), у ЛЕВОЙ части башни
+        let burrow = (TOWER_CX - TOWER_HW + 35.0, 725.0);
 
         // Углы стены/крыши (снаружи, «по граням»)
         let wall_l_top = (TOWER_CX - TOWER_HW - 8.0, TOWER_TOP - 2.0);
         let roof_apex = (TOWER_CX, TOWER_TOP - ROOF_H + 6.0);
         let wall_r_top = (TOWER_CX + TOWER_HW + 8.0, TOWER_TOP - 2.0);
-        let wall_r_bottom = (TOWER_CX + TOWER_HW + 8.0, TOWER_BOTTOM);
+        let wall_r_bottom = (TOWER_CX + TOWER_HW + 8.0, 735.0); // низ корпуса башни
 
         // Угол «нос по направлению движения»: nose_dir = (-sin a, cos a)
         let run_angle = |dx: f64, dy: f64| -> f64 {
@@ -889,9 +1244,9 @@ impl ClockApp {
         let ctx = self.ctx.clone();
         let (x, y, angle_deg) = match self.run_progress() {
             None => {
-                // Сидит в домике (полушарик торчит)
+                // Сидит в домике (полушарик торчит) — на стыке цоколя и травы
                 let burrow_x = TOWER_CX - TOWER_HW + 35.0;
-                let burrow_y = TOWER_BOTTOM + 18.0;
+                let burrow_y = 725.0;
                 draw_burrow(&ctx, burrow_x, burrow_y);
                 (burrow_x, burrow_y - 6.0, 0.0)
             }
@@ -964,6 +1319,96 @@ impl ClockApp {
             let hint = "Посмотри на стрелки и выбери который сейчас час";
             let hw = text_width(&ctx, hint);
             let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 758.0);
+        }
+    }
+
+    /// Режим «Сколько прошло?» (§2 ROADMAP): карточка задания сверху
+    /// («Было X:XX → Сколько прошло до Y:XX?»), сектор пройденного интервала
+    /// на циферблате и сетка 2×2 из 4 крупных тактильных вариантов ответа.
+    fn draw_elapsed_mode(&mut self) {
+        // Задание — карточка на строке настроек (y=124..158)
+        let start_text = Self::elapsed_time_text(self.state.elapsed_start_min);
+        let target_text = Self::elapsed_time_text(self.state.elapsed_target_min);
+        self.draw_task_card(&format!("⏳ {} → {}", start_text, target_text));
+
+        // Циферблат со стрелками на начальном времени + сектор пройденного интервала
+        self.draw_dial();
+        self.draw_elapsed_sector();
+
+        // Сетка 2×2 вариантов ответа (крупные тактильные карточки над холмами)
+        self.draw_elapsed_options();
+
+        // Сообщение или инструкция (жетонная доска рисуется в draw_inner на y=786)
+        if self.state.message.is_some() {
+            self.draw_message(758.0);
+        } else {
+            let ctx = self.ctx.clone();
+            ctx.set_fill_style_str("#1b5e20"); // тёмно-зелёная — читается на траве
+            ctx.set_font("14px Arial");
+            let hint = "Сколько времени прошло? Выбери ответ";
+            let hw = text_width(&ctx, hint);
+            let _ = ctx.fill_text(hint, TOWER_CX - hw / 2.0, 758.0);
+        }
+    }
+
+    /// Сектор пройденного интервала: от начального времени до целевого —
+    /// мягкая зелёная дуга на циферблате (цвет минутной стрелки #2e7d32).
+    fn draw_elapsed_sector(&mut self) {
+        let ctx = self.ctx.clone();
+        let start_angle = (self.state.elapsed_start_min as f64 / 60.0) * 30.0;
+        let sweep = self.state.elapsed_interval_min as f64 * 6.0; // 6° за минуту
+        if sweep <= 0.5 {
+            return;
+        }
+        ctx.save();
+        ctx.set_global_alpha(0.22);
+        ctx.begin_path();
+        ctx.move_to(DIAL_CX, DIAL_CY);
+        let _ = ctx.arc(
+            DIAL_CX,
+            DIAL_CY,
+            CLOCK_RADIUS - 14.0,
+            start_angle.to_radians() - std::f64::consts::FRAC_PI_2,
+            (start_angle + sweep).to_radians() - std::f64::consts::FRAC_PI_2,
+        );
+        ctx.close_path();
+        ctx.set_fill_style_str("#2e7d32");
+        ctx.fill();
+        ctx.restore();
+    }
+
+    /// Сетка 2×2 из 4 крупных тактильных карточек-вариантов ответа.
+    /// Подсветки: elapsed_hint_active — правильная карточка зелёной рамкой;
+    /// во время паузы верного ответа — тоже зелёная рамка.
+    fn draw_elapsed_options(&mut self) {
+        let ctx = self.ctx.clone();
+        for i in 0..4 {
+            let (bx, by, bw, bh) = elapsed_option_rect(i);
+            let press = self.btn_press[i];
+            let scale = 1.0 - press * 0.08;
+            let cx = bx + bw / 2.0;
+            let cy = by + bh / 2.0;
+            ctx.save();
+            let _ = ctx.translate(cx, cy);
+            let _ = ctx.scale(scale, scale);
+            // Тактильная белая карточка без серой рамки
+            draw_tactile_card(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0, "#ffffff", "#cfd8dc");
+            let is_hint = self.state.elapsed_hint_active && i == self.state.elapsed_correct_idx;
+            let is_pause_correct = self.state.elapsed_next_round_at.is_some() && i == self.state.elapsed_correct_idx;
+            if is_hint || is_pause_correct {
+                ctx.begin_path();
+                round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0);
+                ctx.set_stroke_style_str("#66bb6a");
+                ctx.set_line_width(4.0);
+                ctx.stroke();
+            }
+            // Подпись варианта («1 час», «30 мин», «1 ч 30 мин»)
+            let label = Self::elapsed_option_label(self.state.elapsed_options[i]);
+            ctx.set_fill_style_str("#e65100");
+            let font_size = if label.chars().count() > 8 { 17 } else { 24 };
+            ctx.set_font(&format!("bold {}px Arial", font_size));
+            draw_wrapped_text(&ctx, &label, 0.0, bh / 2.0 - 26.0, bw - 16.0, 20.0);
+            ctx.restore();
         }
     }
 
@@ -1146,10 +1591,37 @@ impl ClockApp {
         let ctx = self.ctx.clone();
         let (bx, by, bw, bh) = (138.0, 124.0, 144.0, 34.0);
         draw_tactile_card(&ctx, bx, by, bw, bh, 10.0, "#ffffff", "#cfd8dc");
-        ctx.set_fill_style_str("#2e7d32");
-        ctx.set_font("bold 16px Arial");
-        let tw = text_width(&ctx, text);
-        let _ = ctx.fill_text(text, bx + (bw - tw) / 2.0, by + bh / 2.0 + 6.0);
+        // Двухцветное время «X:XX»: часы — красным (в тон короткой часовой
+        // стрелке), двоеточие — тёмно-серым, минуты — синим (в тон длинной
+        // минутной стрелке). Ребёнок сразу видит: красная цифра = красная
+        // стрелка, синяя цифра = синяя стрелка.
+        Self::draw_two_tone_time(&ctx, text, bx + bw / 2.0, by + bh / 2.0 + 6.0, 16);
+    }
+
+    /// Двухцветная цифровая плашка времени «H:MM»: часы — красные #c62828,
+    /// двоеточие — тёмно-серое, минуты — синие #1565c0. Текст центрируется
+    /// по cx (вертикальный baseline — y).
+    fn draw_two_tone_time(ctx: &CanvasRenderingContext2d, text: &str, cx: f64, y: f64, font_size: u32) {
+        let font = format!("bold {}px Arial", font_size);
+        ctx.set_font(&font);
+        // Разбиваем «H:MM» на часы / двоеточие / минуты
+        let (hour_s, colon_s, min_s) = match text.find(':') {
+            Some(pos) => (&text[..pos], ":", &text[pos + 1..]),
+            None => (text, "", ""),
+        };
+        let hw = text_width(ctx, hour_s);
+        let cw = text_width(ctx, colon_s);
+        let mw = text_width(ctx, min_s);
+        let total = hw + cw + mw;
+        let mut x = cx - total / 2.0;
+        ctx.set_fill_style_str("#c62828"); // часы — красные
+        let _ = ctx.fill_text(hour_s, x, y);
+        x += hw;
+        ctx.set_fill_style_str("#37474f"); // двоеточие — тёмно-серое
+        let _ = ctx.fill_text(colon_s, x, y);
+        x += cw;
+        ctx.set_fill_style_str("#1565c0"); // минуты — синие
+        let _ = ctx.fill_text(min_s, x, y);
     }
 
     fn draw_badge_sized(&mut self, text: &str, cy: f64, text_color: &str, bg_color: &str, font_size: f64) {
@@ -1166,8 +1638,8 @@ impl ClockApp {
         ctx.set_stroke_style_str(text_color);
         ctx.set_line_width(2.5);
         ctx.stroke();
-        ctx.set_fill_style_str(text_color);
-        let _ = ctx.fill_text(text, TOWER_CX - tw / 2.0, cy + font_size * 0.38);
+        // Двухцветное время внутри бейджа: часы красные, минуты синие
+        Self::draw_two_tone_time(&ctx, text, TOWER_CX, cy + font_size * 0.38, font_size as u32);
     }
 
     // ---------- Режим «Обучение» ----------
@@ -1188,6 +1660,9 @@ impl ClockApp {
             3 => self.draw_tutorial_together(),
             _ => self.draw_tutorial_quiz(),
         }
+
+        // Легенда «Часы / Минуты» — цветовая связка стрелок и цифр
+        self.draw_hand_legend();
 
         // Питомец в домике во время обучалки (забег запускается только на верном ответе)
         let _ = ctx;
@@ -1376,42 +1851,62 @@ impl ClockApp {
     /// остальные — полупрозрачные (alpha 0.25). При tut_min=30 часовая между цифрами.
     fn draw_tutorial_hands(&mut self, h_angle: f64, m_angle: f64, dim_minute: bool, dim_hour: bool) {
         let ctx = self.ctx.clone();
-        // Часовая стрелка
-        let (hx, hy) = self.hand_end(h_angle, HOUR_HAND_LEN);
+        // Часовая стрелка — короткая красная (как в основном режиме)
         ctx.save();
         if dim_hour {
             ctx.set_global_alpha(0.25);
         }
+        Self::draw_hour_hand(&ctx, h_angle, "#e53935");
+        // Красный центральный круг часовой стрелки (r=12)
         ctx.begin_path();
-        ctx.move_to(DIAL_CX, DIAL_CY);
-        ctx.line_to(hx, hy);
-        ctx.set_stroke_style_str("#1565c0"); // синий — как часовая стрелка в основном режиме
-        ctx.set_line_width(8.5);
-        ctx.set_line_cap("round".into());
-        ctx.stroke();
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, 12.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#c62828");
+        ctx.fill();
         ctx.restore();
 
-        // Минутная стрелка
-        let (mx, my) = self.hand_end(m_angle, MINUTE_HAND_LEN);
+        // Минутная стрелка — длинная синяя (как в основном режиме)
         ctx.save();
         if dim_minute {
             ctx.set_global_alpha(0.25);
         }
+        Self::draw_minute_hand(&ctx, m_angle, "#1e88e5");
+        // Синий центральный круг минутной стрелки (r=7) + светлая точка (r=3)
         ctx.begin_path();
-        ctx.move_to(DIAL_CX, DIAL_CY);
-        ctx.line_to(mx, my);
-        ctx.set_stroke_style_str("#2e7d32"); // зелёный — как минутная стрелка в основном режиме
-        ctx.set_line_width(4.5);
-        ctx.set_line_cap("round".into());
-        ctx.stroke();
-        ctx.restore();
-
-        // Центральная точка поверх стрелок
-        let ctx = self.ctx.clone();
-        ctx.begin_path();
-        let _ = ctx.arc(DIAL_CX, DIAL_CY, 8.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_str("#333333");
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, 7.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#1565c0");
         ctx.fill();
+        ctx.begin_path();
+        let _ = ctx.arc(DIAL_CX, DIAL_CY, 3.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#ffffff");
+        ctx.fill();
+        ctx.restore();
+    }
+
+    /// Легенда «короткая красная = Часы, длинная синяя = Минуты» — в режиме
+    /// «Учебник» под циферблатом: цветовая связка стрелок и цифр усваивается
+    /// наглядно (красный кружок + подпись, синий кружок + подпись).
+    fn draw_hand_legend(&mut self) {
+        let ctx = self.ctx.clone();
+        let y = 505.0;
+        // Левая половина: короткая красная стрелка = Часы
+        ctx.begin_path();
+        let _ = ctx.arc(120.0, y - 4.0, 7.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#e53935");
+        ctx.fill();
+        ctx.set_fill_style_str("#c62828");
+        ctx.set_font("bold 14px Arial");
+        let t1 = "Часы";
+        let _tw1 = text_width(&ctx, t1);
+        let _ = ctx.fill_text(t1, 132.0, y + 1.0);
+        // Правая половина: длинная синяя стрелка = Минуты
+        ctx.begin_path();
+        let _ = ctx.arc(250.0, y - 4.0, 7.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#1e88e5");
+        ctx.fill();
+        ctx.set_fill_style_str("#1565c0");
+        let t2 = "Минуты";
+        let _tw2 = text_width(&ctx, t2);
+        let _ = ctx.fill_text(t2, 262.0, y + 1.0);
     }
 
     /// Кнопка «Дальше →» / «Закрепить! →» внизу обучалки
@@ -1505,15 +2000,16 @@ impl ClockApp {
             return;
         }
 
-        // 1. Кнопки режимов? (единый сегментированный контрол)
-        for i in 0..4 {
-            let (bx, by, bw, bh) = segmented_rect(i, 4);
+        // 1. Кнопки режимов? (единый сегментированный контрол, 5 вкладок)
+        for i in 0..5 {
+            let (bx, by, bw, bh) = segmented_rect(i, 5);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 let new_mode = match i {
                     0 => Mode::SetTime,
                     1 => Mode::WhatHour,
                     2 => Mode::Sandbox,
-                    _ => Mode::Tutorial,
+                    3 => Mode::Tutorial,
+                    _ => Mode::Elapsed,
                 };
                 if self.state.mode != new_mode {
                     self.state.mode = new_mode;
@@ -1538,6 +2034,10 @@ impl ClockApp {
                             // Сутки стартуют с полудня; sky сразу на месте — без анимации при входе
                             self.day_minutes = ((self.hour_total_deg / 30.0) * 60.0 % 1440.0 + 1440.0) % 1440.0;
                             self.sky_minutes = self.day_minutes;
+                        }
+                        Mode::Elapsed => {
+                            // Режим «Сколько прошло?»: новый раунд с озвучкой задания
+                            self.new_elapsed();
                         }
                         _ => {
                             self.hour_spring.set_target(0.0);
@@ -1565,7 +2065,7 @@ impl ClockApp {
             }
         }
 
-        // 1c. Кнопка уровня сложности «Время: :00/:30/1⁄4/5 мин»?
+        // 1c. Кнопка уровня сложности «Время: :00/:30/1⁄4/5 мин»? — режим «Время»
         if self.state.mode == Mode::SetTime {
             let (bx, by, bw, bh) = difficulty_rect();
             if point_in_rect(x, y, bx, by, bw, bh) {
@@ -1581,6 +2081,20 @@ impl ClockApp {
                 self.new_target();
                 let t = self.target_text();
                 crate::common::speak(&format!("Поставь время: {}", t), Self::sound_on());
+                self.redraw_requested = true;
+                return;
+            }
+        }
+
+        // 1d. Кнопка уровня «Лёгкий / Средний / Сложный»? — режим «Прошло»
+        if self.state.mode == Mode::Elapsed {
+            let (bx, by, bw, bh) = difficulty_rect();
+            if point_in_rect(x, y, bx, by, bw, bh) {
+                // Циклически: Лёгкий -> Средний -> Сложный -> Лёгкий
+                self.state.elapsed_level = self.state.elapsed_level.next();
+                // Колода интервалов сбрасывается под новый уровень
+                self.state.elapsed_deck.clear();
+                self.new_elapsed();
                 self.redraw_requested = true;
                 return;
             }
@@ -1618,6 +2132,23 @@ impl ClockApp {
                     // Упругое сжатие кнопки при клике
                     self.btn_press[i] = 1.0;
                     self.check_answer(answer_value(self.state.shown_hour, i));
+                    return;
+                }
+            }
+            return;
+        }
+
+        // 2b. Режим «Сколько прошло?»: сетка 2×2 вариантов ответа.
+        // Во время паузы верного ответа (1.0с) карточки заблокированы.
+        if self.state.mode == Mode::Elapsed && self.run_progress().is_none() {
+            if self.state.elapsed_next_round_at.is_some() {
+                return;
+            }
+            for i in 0..4 {
+                let (bx, by, bw, bh) = elapsed_option_rect(i);
+                if point_in_rect(x, y, bx, by, bw, bh) {
+                    self.btn_press[i] = 1.0;
+                    self.check_elapsed(i);
                     return;
                 }
             }
@@ -1812,6 +2343,11 @@ impl ClockApp {
                         self.state.message = None;
                         self.new_tutorial_example();
                     }
+                    Mode::Elapsed => {
+                        // В режиме «Прошло» забеги питомца не запускаются —
+                        // новый раунд приходит по таймеру паузы (elapsed_next_round_at)
+                        self.state.message = None;
+                    }
                 }
             }
         }
@@ -1821,6 +2357,16 @@ impl ClockApp {
             if js_sys::Date::now() >= until {
                 self.state.message = None;
                 self.state.msg_until = None;
+            }
+        }
+
+        // Пауза показа результата в режиме «Прошло» истекла — новый раунд
+        if self.state.mode == Mode::Elapsed {
+            if let Some(at) = self.state.elapsed_next_round_at {
+                if js_sys::Date::now() >= at {
+                    self.new_elapsed();
+                    self.redraw_requested = true;
+                }
             }
         }
 
@@ -1938,4 +2484,25 @@ fn button_rect(i: usize) -> (f64, f64, f64, f64) {
 fn menu_button_rect() -> (f64, f64, f64, f64) {
     // Единый App Bar: тактильная кнопка «🏠» слева на линии y=16..60
     (16.0, 16.0, 48.0, 44.0)
+}
+
+/// Прямоугольник i-й карточки-варианта ответа режима «Сколько прошло?»:
+/// сетка 2×2 крупных тактильных карточек в нижней зоне над холмами травы.
+/// x=30/216, w=174, h=84, y=596..764 (сообщение y=758 рисуется поверх,
+/// жетонная доска — на единой позиции y=786).
+pub fn elapsed_option_rect(i: usize) -> (f64, f64, f64, f64) {
+    let bw = 174.0;
+    let bh = 84.0;
+    let gap_x = 12.0;
+    let gap_y = 10.0;
+    let total_w = bw * 2.0 + gap_x;
+    let start_x = (CANVAS_W - total_w) / 2.0;
+    let col = i % 2;
+    let row = i / 2;
+    (
+        start_x + col as f64 * (bw + gap_x),
+        596.0 + row as f64 * (bh + gap_y),
+        bw,
+        bh,
+    )
 }

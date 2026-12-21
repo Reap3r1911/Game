@@ -365,12 +365,13 @@ impl ColorsApp {
             }
             SubLevel::Mixing => {
                 // Два полупрозрачных круга + знак «+» и «= ?»
+                // Радиус 50 и координаты 128/272 — знак «+» не наезжает на края кругов
                 let cy = 300.0;
-                let r = 62.0;
+                let r = 50.0;
                 ctx.save();
                 ctx.set_global_alpha(0.75);
                 ctx.begin_path();
-                let _ = ctx.arc(140.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(128.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(self.state.mix_a);
                 ctx.fill();
                 ctx.restore();
@@ -382,14 +383,14 @@ impl ColorsApp {
                 ctx.save();
                 ctx.set_global_alpha(0.75);
                 ctx.begin_path();
-                let _ = ctx.arc(280.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(272.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(self.state.mix_b);
                 ctx.fill();
                 ctx.restore();
 
                 ctx.set_fill_style_str("#37474f");
                 ctx.set_font("bold 40px Arial");
-                let _ = ctx.fill_text("= ?", 350.0, cy + 14.0);
+                let _ = ctx.fill_text("= ?", 342.0, cy + 14.0);
 
                 ctx.set_fill_style_str("#37474f");
                 ctx.set_font("bold 18px Arial");

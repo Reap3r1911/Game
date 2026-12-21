@@ -5,7 +5,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
 
 // ---------- Ассеты (SVG-иконки OpenMoji) ----------
 /// Список загружаемых картинок: (имя файла, ключ)
-pub const ASSETS: [(&str, &str); 14] = [
+pub const ASSETS: [(&str, &str); 15] = [
     ("assets/mouse-face.svg", "mouse"),
     ("assets/cat-face.svg", "cat"),
     ("assets/dog-face.svg", "dog"),
@@ -20,6 +20,7 @@ pub const ASSETS: [(&str, &str); 14] = [
     ("assets/kidney.svg", "kidney"),
     ("assets/stomach.svg", "stomach"),
     ("assets/liver.svg", "liver"),
+    ("assets/body.svg", "body"),
 ];
 
 /// Загрузчик картинок: хранит HtmlImageElement по ключу.

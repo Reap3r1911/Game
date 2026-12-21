@@ -13,6 +13,8 @@ use crate::common::*;
 pub enum TrainMode {
     Add, // A + B = ? (A в вагоне 1..4, B на перроне 1..4, A+B <= 5)
     Sub, // A - B = ? (A в вагоне 2..5, B выходит на перрон)
+    /// Сравнение чисел: два вагончика с пассажирами, выбрать знак >, = или <
+    Compare,
 }
 
 /// Один зверёк-пассажир: какой вид и где сейчас (В вагоне / На перроне / Прыгает)
@@ -49,6 +51,12 @@ pub struct TrainApp {
     correct_btn: Option<usize>,
     /// Индекс нажатой неправильной кнопки + время (оранжевая подсветка 1.2с)
     wrong_btn: Option<(usize, f64)>,
+    /// Режим «Сравнение»: индекс правильного знака (0 =>, 1 =, 2 <)
+    correct_sign: u8,
+    /// Режим «Сравнение»: серия ошибок подряд (подсветка после 2)
+    wrong_streak: u32,
+    /// Режим «Сравнение»: активна ли зелёная подсказка правильного знака
+    hint_active: bool,
     /// Пример текущего раунда (для отладки и проверки неповторов)
     cur_a: u8,
     cur_b: u8,
@@ -92,16 +100,43 @@ struct SteamPuff {
 
 // ---------- Геометрия ----------
 
+/// Число прописью для озвучки сравнения (1..=20)
+fn num_to_word(n: u8) -> &'static str {
+    match n {
+        1 => "один",
+        2 => "два",
+        3 => "три",
+        4 => "четыре",
+        5 => "пять",
+        6 => "шесть",
+        7 => "семь",
+        8 => "восемь",
+        9 => "девять",
+        10 => "десять",
+        11 => "одиннадцать",
+        12 => "двенадцать",
+        13 => "тринадцать",
+        14 => "четырнадцать",
+        15 => "пятнадцать",
+        16 => "шестнадцать",
+        17 => "семнадцать",
+        18 => "восемнадцать",
+        19 => "девятнадцать",
+        _ => "двадцать",
+    }
+}
+
 /// Прямоугольник кнопки «🏠» в игре — единый App Bar (левый верхний угол,
 /// тактильная кнопка только с иконкой домика)
 fn menu_button_rect() -> (f64, f64, f64, f64) {
     (16.0, 16.0, 48.0, 44.0)
 }
 
-/// Вкладки режимов «Посадка (+)» / «Высадка (-)» — единый сегментированный
-/// переключатель на линии y=74..116 (общая подложка-капсула + активная вкладка)
+/// Вкладки режимов «Посадка (+)» / «Высадка (-)» / «Сравнение» — единый
+/// сегментированный переключатель на линии y=74..116 (общая подложка-капсула
+/// + активная вкладка)
 fn mode_tab_rect(i: usize) -> (f64, f64, f64, f64) {
-    segmented_rect(i, 2)
+    segmented_rect(i, 3)
 }
 
 /// Кнопка переключения уровня сложности «До 5» / «До 10» — под сегментом
@@ -109,16 +144,39 @@ fn level_btn_rect() -> (f64, f64, f64, f64) {
     (130.0, 124.0, 160.0, 36.0)
 }
 
-/// Окошки вагона: 5 в ряд (уровень 1) или 2 ряда по 5 (уровень 2, до 10).
+/// Окошки вагона: всегда 5 колонок в ряд, количество рядов
+/// `rows = (max_total + 4) / 5` (1..4 ряда для уровней 5/10/15/20).
 /// Возвращает центр i-го окошка. x учитывает смещение поезда (depart offset).
-fn window_center(i: usize, train_x: f64, two_rows: bool) -> (f64, f64) {
+///
+/// Адаптивная сетка:
+/// - 1 ряд (до 5):   окошки 34×34, шаг Y — один ряд на 430;
+/// - 2 ряда (до 10): окошки 32×32, шаг Y 48 (ряды 392 и 440);
+/// - 3 ряда (до 15): окошки 26×26, шаг Y 32;
+/// - 4 ряда (до 20): окошки 22×22, шаг Y 26.
+fn window_center(i: usize, train_x: f64, rows: usize) -> (f64, f64) {
     let car_left = 175.0 + train_x;
     let col = i % 5;
     let row = i / 5;
     let wx = car_left + 26.0 + col as f64 * 44.0;
-    // Уровень 10: два ряда (392 и 440), уровень 5: один ряд на 430
-    let wy = if two_rows { 392.0 + row as f64 * 48.0 } else { 430.0 };
+    // Первый ряд и шаг по Y зависят от количества рядов
+    let (first_y, step_y) = match rows {
+        1 => (430.0, 0.0),
+        2 => (392.0, 48.0),
+        3 => (376.0, 32.0),
+        _ => (360.0, 26.0), // 4 ряда
+    };
+    let wy = first_y + row as f64 * step_y;
     (wx, wy)
+}
+
+/// Размер окошка и масштаб зверька по количеству рядов вагона
+fn window_size(rows: usize) -> (f64, f64) {
+    match rows {
+        1 => (34.0, 1.0),
+        2 => (32.0, 0.85),
+        3 => (26.0, 0.68),
+        _ => (22.0, 0.56), // 4 ряда
+    }
 }
 
 /// Кнопки ответа внизу (как в часах)
@@ -130,23 +188,59 @@ fn train_answer_rect(i: usize) -> (f64, f64, f64, f64) {
     (start_x + i as f64 * (bw + gap), 700.0, bw, 58.0)
 }
 
-/// Позиция зверька на перроне (ожидает посадку / вышел из вагона).
-/// Слоты равномерно распределены по ширине плашки (20..205),
-/// до 6 зверьков — при большем количестве шаг сжимается.
-fn platform_pos(slot: usize, total: usize) -> (f64, f64) {
-    let count = total.max(1);
-    let step = (185.0 / count as f64).min(38.0);
-    let used = step * count as f64;
-    let start_x = 20.0 + (185.0 - used) / 2.0 + step / 2.0;
-    let px = start_x + slot as f64 * step;
-    let py = 560.0;
-    (px, py)
+/// Режим «Сравнение»: три крупные тактильные кнопки выбора знака
+/// (`>` Больше, `=` Поровну, `<` Меньше) — ниже двух вагончиков-сравнений
+fn compare_sign_rect(i: usize) -> (f64, f64, f64, f64) {
+    let bw = 105.0;
+    let gap = 28.0;
+    let total = bw * 3.0 + gap * 2.0;
+    let start_x = (CANVAS_W - total) / 2.0;
+    (start_x + i as f64 * (bw + gap), 620.0, bw, 74.0)
 }
 
-/// Масштаб отрисовки зверьков на перроне: при уровне «до 10» на плашке
-/// может стоять до 9 зверьков (пример 1 + 9) — уменьшаем, чтобы не слипались.
+/// Режим «Сравнение»: рамка-вагончик с пассажирами-зверятами.
+/// Возвращает (x, y, w, h) рамки; внутри — крупная цифра числа сверху
+/// и сетка зверьков (ten-frame при уровне 10).
+fn compare_frame_rect(side: usize) -> (f64, f64, f64, f64) {
+    let fw = 150.0;
+    let fh = 210.0;
+    let gap = 30.0;
+    let total = fw * 2.0 + gap;
+    let start_x = (CANVAS_W - total) / 2.0;
+    (start_x + side as f64 * (fw + gap), 330.0, fw, fh)
+}
+
+/// Позиция зверька на перроне (ожидает посадку / вышел из вагона).
+/// До 8 пассажиров — один ряд; если пассажиров БОЛЬШЕ 8 — два ряда
+/// (верхний y=546, нижний y=574), чтобы даже 19 зверьков в примере 1+19
+/// аккуратно стояли и не слипались.
+fn platform_pos(slot: usize, total: usize) -> (f64, f64) {
+    let count = total.max(1);
+    if count > 8 {
+        // Два ряда по ceil(count/2) зверьков
+        let per_row = (count + 1) / 2;
+        let row = slot % 2;
+        let col = slot / 2;
+        let step = (185.0 / per_row as f64).min(30.0);
+        let used = step * per_row as f64;
+        let start_x = 20.0 + (185.0 - used) / 2.0 + step / 2.0;
+        let px = start_x + col as f64 * step;
+        let py = if row == 0 { 546.0 } else { 574.0 };
+        (px, py)
+    } else {
+        // Один ряд: слоты равномерно по ширине плашки (20..205)
+        let step = (185.0 / count as f64).min(38.0);
+        let used = step * count as f64;
+        let start_x = 20.0 + (185.0 - used) / 2.0 + step / 2.0;
+        let px = start_x + slot as f64 * step;
+        (px, 560.0)
+    }
+}
+
+/// Масштаб отрисовки зверьков на перроне: при >8 пассажирах два ряда —
+/// масштаб 0.62; при 6..8 — 0.75; иначе 1.0.
 fn platform_pet_scale(total: usize) -> f64 {
-    if total > 5 { 0.75 } else { 1.0 }
+    if total > 8 { 0.62 } else if total > 5 { 0.75 } else { 1.0 }
 }
 
 impl TrainApp {
@@ -162,6 +256,9 @@ impl TrainApp {
             win_start: None,
             correct_btn: None,
             wrong_btn: None,
+            correct_sign: 0,
+            wrong_streak: 0,
+            hint_active: false,
             cur_a: 0,
             cur_b: 0,
             last_example: None,
@@ -190,6 +287,58 @@ impl TrainApp {
         self.correct_btn = None;
         self.wrong_btn = None;
         self.message = None;
+        self.hint_active = false;
+
+        // Режим «Сравнение»: два числа A и B (1..=max_total), знак выбирает
+        // ребёнок. Вариативность: с вероятностью ~25% выпадает равенство
+        // (a == b), в остальных случаях сбалансированно a > b или a < b —
+        // чтобы на уровне «до 20» знак «=» встречался так же регулярно,
+        // как «>» и «<». Защита от повторов: пара не повторяется подряд.
+        if self.mode == TrainMode::Compare {
+            let max = self.max_total as u8;
+            // ~25% равенств: бросок 0..3, при 0 — a == b
+            let equal_roll = self.rng.next_u32() % 4 == 0;
+            let (a, mut b) = if equal_roll {
+                let v = 1 + (self.rng.next_u32() % max as u32) as u8;
+                (v, v)
+            } else {
+                // Сбалансированно: 50% a > b, 50% a < b
+                let gt = self.rng.next_u32() % 2 == 0;
+                let x = 1 + (self.rng.next_u32() % max as u32) as u8;
+                let y = 1 + (self.rng.next_u32() % max as u32) as u8;
+                if gt { (x.max(y), x.min(y)) } else { (x.min(y), x.max(y)) }
+            };
+            // Защита от повтора пары подряд: при совпадении с прошлой парой
+            // меняем b на другое число (не равное a, чтобы знак не сбивался)
+            if self.last_example == Some((self.mode, a, b)) {
+                let mut guard = 0;
+                loop {
+                    let cand = 1 + (self.rng.next_u32() % max as u32) as u8;
+                    if cand != b && (cand != a || equal_roll) {
+                        b = cand;
+                        break;
+                    }
+                    guard += 1;
+                    if guard > 50 {
+                        // Фолбэк: сдвигаем b на 1 в пределах диапазона
+                        b = if b + 1 <= max { b + 1 } else { b - 1 };
+                        break;
+                    }
+                }
+            }
+            self.last_example = Some((self.mode, a, b));
+            self.cur_a = a;
+            self.cur_b = b;
+            // Правильный знак: 0 => (A>B), 1 = (A==B), 2 < (A<B)
+            self.correct_sign = if a > b { 0 } else if a == b { 1 } else { 2 };
+            self.wrong_streak = 0;
+            // Озвучка задания: «Сравни числа: два и четыре»
+            crate::common::speak(
+                &format!("Сравни числа: {} и {}", num_to_word(a), num_to_word(b)),
+                Self::sound_on(),
+            );
+            return;
+        }
 
         // Уровень уже выбран в new() по общему счёту (5 или 10 окошек)
 
@@ -211,6 +360,8 @@ impl TrainApp {
                     }
                 }
             }
+            // Compare обрабатывается выше (ранний return) — сюда не доходим
+            TrainMode::Compare => {}
         }
         let n = pairs.len();
         for i in (1..n).rev() {
@@ -229,6 +380,8 @@ impl TrainApp {
             let ans = match self.mode {
                 TrainMode::Add => pa + pb,
                 TrainMode::Sub => pa - pb,
+                // Compare обрабатывается выше (ранний return)
+                TrainMode::Compare => 0,
             };
             if self.last_answer != Some(ans) {
                 a = pa;
@@ -259,6 +412,8 @@ impl TrainApp {
                     self.passengers.push(Passenger { pet: Pet::ALL[(i as usize) % 5], window: i, in_car: true, move_start: None, from_window: i });
                 }
             }
+            // Compare обрабатывается выше (ранний return)
+            TrainMode::Compare => {}
         }
         // Запоминаем ответ — следующий раунд не будет с тем же числом
         self.last_answer = Some(self.answer);
@@ -352,10 +507,14 @@ impl TrainApp {
         }
 
         // Вкладки режимов
-        for i in 0..2 {
+        for i in 0..3 {
             let (bx, by, bw, bh) = mode_tab_rect(i);
             if point_in_rect(x, y, bx, by, bw, bh) {
-                let new_mode = if i == 0 { TrainMode::Add } else { TrainMode::Sub };
+                let new_mode = match i {
+                    0 => TrainMode::Add,
+                    1 => TrainMode::Sub,
+                    _ => TrainMode::Compare,
+                };
                 if self.mode != new_mode {
                     self.mode = new_mode;
                     self.new_round();
@@ -364,17 +523,35 @@ impl TrainApp {
             }
         }
 
-        // Кнопка переключения уровня «До 5» / «До 10»: вагон и пример
-        // перестраиваются мгновенно (ручной выбор имеет приоритет)
+        // Кнопка переключения уровня «До 5» / «До 10» / «До 15» / «До 20»:
+        // цикл 5 -> 10 -> 15 -> 20 -> 5. Вагон и пример перестраиваются
+        // мгновенно (ручной выбор имеет приоритет)
         let (lbx, lby, lbw, lbh) = level_btn_rect();
         if point_in_rect(x, y, lbx, lby, lbw, lbh) {
-            self.max_total = if self.max_total >= 10 { 5usize } else { 10usize };
+            self.max_total = match self.max_total {
+                5 => 10,
+                10 => 15,
+                15 => 20,
+                _ => 5,
+            };
             self.new_round();
             return;
         }
 
         // Кнопки ответа (только когда поезд на месте и раунд не выигран)
         if self.depart_start.is_some() || self.win_start.is_some() {
+            return;
+        }
+        // Режим «Сравнение»: кнопки выбора знака >, =, <
+        if self.mode == TrainMode::Compare {
+            for i in 0..3 {
+                let (bx, by, bw, bh) = compare_sign_rect(i);
+                if point_in_rect(x, y, bx, by, bw, bh) {
+                    self.btn_press[i] = 1.0;
+                    self.check_compare(i);
+                    return;
+                }
+            }
             return;
         }
         for i in 0..3 {
@@ -464,6 +641,34 @@ impl TrainApp {
         self.msg_until = duration_ms.map(|d| js_sys::Date::now() + d);
     }
 
+    /// Проверка знака в режиме «Сравнение»: верный — зелёная подсветка,
+    /// поощрение «Отлично! ⭐» и новый раунд через паузу; неверный — мягкий
+    /// фидбек, после 2 ошибок подряд — зелёная подсветка правильного знака.
+    fn check_compare(&mut self, idx: usize) {
+        if idx as u8 == self.correct_sign {
+            self.score_bump_requested = true;
+            self.correct_btn = Some(idx);
+            self.wrong_streak = 0;
+            self.hint_active = false;
+            self.set_message("Отлично! ⭐", None);
+            self.praise();
+            // Пауза показа результата: правильный знак подсвечен зелёным 1 сек,
+            // затем новый раунд
+            self.win_start = Some(js_sys::Date::now());
+        } else {
+            self.wrong_streak += 1;
+            if self.wrong_streak >= 2 {
+                self.hint_active = true;
+                self.set_message("Попробуй другой знак", Some(1500.0));
+                crate::common::speak("Попробуй другой знак", Self::sound_on());
+            } else {
+                self.wrong_btn = Some((idx, js_sys::Date::now()));
+                self.set_message("Попробуй ещё раз!", Some(1200.0));
+                crate::common::speak("Попробуй ещё раз", Self::sound_on());
+            }
+        }
+    }
+
     /// Взрыв облачков пара из трубы: пышный и разнонаправленный
     /// (случайные радиус и скорости через self.rng, а не Date::now).
     /// В тихом режиме («Сенсорное спокойствие») клубы пара не спавнятся.
@@ -534,9 +739,16 @@ impl TrainApp {
             }
         }
 
-        // Фаза победы: прыжки (0.8с) + пауза (1.0с) -> запуск отъезда
+        // Фаза победы: прыжки (0.8с) + пауза (1.0с) -> запуск отъезда.
+        // В режиме «Сравнение» поезда нет — после паузы просто новый раунд.
         if let Some(win) = self.win_start {
-            if self.depart_start.is_none() && now_ms - win >= 1800.0 {
+            if self.mode == TrainMode::Compare {
+                if now_ms - win >= 1000.0 {
+                    self.win_start = None;
+                    self.correct_btn = None;
+                    self.new_round();
+                }
+            } else if self.depart_start.is_none() && now_ms - win >= 1800.0 {
                 self.spawn_steam_burst();
                 self.depart_start = Some(now_ms);
             }
@@ -607,11 +819,20 @@ impl TrainApp {
 
         // Ассеты передаём безопасной ковариацией &mut Assets -> &Assets
         // при передаче аргумента (по аналогии с organs.rs), без unsafe
-        self.draw_platform(train_x, shared.assets);
-        self.draw_train(train_x, shared.assets);
-        self.draw_board();
+        if self.mode == TrainMode::Compare {
+            // Режим «Сравнение»: два вагончика-рамки со зверятами и знак ?
+            self.draw_compare(shared.assets);
+        } else {
+            self.draw_platform(train_x, shared.assets);
+            self.draw_train(train_x, shared.assets);
+        }
         self.draw_top_ui();
-        self.draw_answers();
+        if self.mode == TrainMode::Compare {
+            self.draw_compare_signs();
+        } else {
+            self.draw_board();
+            self.draw_answers();
+        }
 
         // Сообщение: плашка по центру над жетонной доской (единая позиция y=786).
         // Кнопки ответа заканчиваются на y=758 — плашка рисуется в зазоре 758..786.
@@ -676,20 +897,26 @@ impl TrainApp {
 
         // Единый сегментированный переключатель режимов
         {
-            let labels = ["Посадка (+)", "Высадка (-)"];
+            let labels = ["Посадка +", "Высадка −", "Сравнение"];
             let active = match self.mode {
                 TrainMode::Add => 0,
                 TrainMode::Sub => 1,
+                TrainMode::Compare => 2,
             };
             draw_segmented_control(&ctx, &labels, active);
         }
 
-        // Кнопка переключения уровня «До 5» / «До 10» (тактильная, без рамки)
+        // Кнопка переключения уровня «До 5» / «До 10» / «До 15» / «До 20»
         let (bx, by, bw, bh) = level_btn_rect();
         draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#fff8e1", "#f9a825");
         ctx.set_fill_style_str("#e65100");
         ctx.set_font("bold 13px Arial");
-        let label = if self.max_total >= 10 { "Уровень: до 10" } else { "Уровень: до 5" };
+        let label = match self.max_total {
+            5 => "Уровень: до 5",
+            10 => "Уровень: до 10",
+            15 => "Уровень: до 15",
+            _ => "Уровень: до 20",
+        };
         let tw = text_width(&ctx, label);
         let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
     }
@@ -702,6 +929,8 @@ impl TrainApp {
         let (a, b, op) = match self.mode {
             TrainMode::Add => (self.cur_a, self.cur_b, "+"),
             TrainMode::Sub => (self.cur_a, self.cur_b, "-"),
+            // Табло рисуется только в режимах Add/Sub; Compare — свои рамки
+            TrainMode::Compare => (self.cur_a, self.cur_b, "?"),
         };
 
         // Подложка табло — под новой верхней строкой (сегмент y=74..116,
@@ -809,9 +1038,16 @@ impl TrainApp {
         // === Вагон ===
         let car_x = 165.0 + train_x;
         let car_w = 235.0;
-        // Уровень 10: высокий вагон под два ряда окошек; уровень 5: прежний
-        let two_rows = self.max_total >= 10;
-        let car_h = if two_rows { 136.0 } else { 110.0 };
+        // Адаптивный вагон: всегда 5 колонок, рядов (max_total+4)/5 (1..4).
+        // 4 ряда (до 20): вагон начинается чуть выше (car_y = base_y - 138),
+        // чтобы все 4 ряда свободно помещались внутри синего корпуса.
+        let rows = (self.max_total + 4) / 5;
+        let car_h = match rows {
+            1 => 110.0,
+            2 => 136.0,
+            3 => 150.0,
+            _ => 178.0, // 4 ряда: base_y - 178 = 292 (чуть выше прежнего 334)
+        };
         let car_y = base_y - car_h;
         ctx.begin_path();
         round_rect(&ctx, car_x, car_y, car_w, car_h, 14.0);
@@ -821,12 +1057,13 @@ impl TrainApp {
         ctx.set_line_width(3.0);
         ctx.stroke();
 
-        // Окошки: 5 в ряд (уровень 5) или 2 ряда по 5 (ten-frame, уровень 10)
+        // Окошки: 5 колонок × rows рядов (ten-frame для уровней 10/15/20)
         let windows = self.max_total;
+        let (win_size, pet_scale) = window_size(rows);
+        let half = win_size / 2.0;
         for i in 0..windows {
-            let (wx, wy) = window_center(i, train_x, two_rows);
-            // Окошко: светлое стекло (32x32 на уровне 10, чтобы два ряда помещались)
-            let half = if two_rows { 16.0 } else { 17.0 };
+            let (wx, wy) = window_center(i, train_x, rows);
+            // Окошко: светлое стекло (размер зависит от количества рядов)
             ctx.begin_path();
             round_rect(&ctx, wx - half, wy - half, half * 2.0, half * 2.0, 8.0);
             ctx.set_fill_style_str("#e1f5fe");
@@ -847,17 +1084,13 @@ impl TrainApp {
                 ctx.restore();
             }
 
-            // Зверёк в окошке: мордочка видна (чуть компактнее на уровне 10)
+            // Зверёк в окошке: мордочка видна (масштаб зависит от рядов)
             if let Some(p) = self.passengers.iter().find(|p| p.in_car && p.window as usize == i && p.move_start.is_none()) {
-                if two_rows {
-                    ctx.save();
-                    let _ = ctx.translate(wx, wy + 3.0);
-                    let _ = ctx.scale(0.85, 0.85);
-                    draw_pet_image(&ctx, assets, 0.0, 0.0, 0.0, p.pet);
-                    ctx.restore();
-                } else {
-                    draw_pet_image(&ctx, assets, wx, wy + 4.0, 0.0, p.pet);
-                }
+                ctx.save();
+                let _ = ctx.translate(wx, wy + 3.0);
+                let _ = ctx.scale(pet_scale, pet_scale);
+                draw_pet_image(&ctx, assets, 0.0, 0.0, 0.0, p.pet);
+                ctx.restore();
             }
         }
 
@@ -884,11 +1117,11 @@ impl TrainApp {
                 let (fx, fy) = if self.mode == TrainMode::Add {
                     // прыжок с перрона в вагон
                     let (px, py) = platform_pos(slot_idx, total_on_platform);
-                    let target = window_center(p.window as usize, train_x, two_rows);
+                    let target = window_center(p.window as usize, train_x, rows);
                     (px + (target.0 - px) * e, py + (target.1 - py) * e - (t * std::f64::consts::PI).sin() * 40.0)
                 } else {
                     // выход из вагона на перрон
-                    let from = window_center(p.from_window as usize, train_x, two_rows);
+                    let from = window_center(p.from_window as usize, train_x, rows);
                     let (px, py) = platform_pos(slot_idx, total_on_platform);
                     (from.0 + (px - from.0) * e, from.1 + (py - from.1) * e - (t * std::f64::consts::PI).sin() * 30.0)
                 };
@@ -920,6 +1153,123 @@ impl TrainApp {
             let _ = ctx.arc(s.x + train_x, s.y, s.r, 0.0, std::f64::consts::PI * 2.0);
             ctx.set_fill_style_str("#ffffff");
             ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    /// Режим «Сравнение»: два наглядных вагончика-рамки с пассажирами-
+    /// зверятами (слева число A, справа число B — крупная цифра над рамкой
+    /// и сетка зверьков внутри), по центру — пустая тактильная карточка со
+    /// знаком «?».
+    fn draw_compare(&mut self, assets: &Assets) {
+        let ctx = self.ctx.clone();
+        let a = self.cur_a;
+        let b = self.cur_b;
+
+        for side in 0..2usize {
+            let num = if side == 0 { a } else { b };
+            let (fx, fy, fw, fh) = compare_frame_rect(side);
+            // Рамка-вагончик: светлая тактильная карточка
+            draw_tactile_card(&ctx, fx, fy, fw, fh, 14.0, "#ffffff", "#cfd8dc");
+            // Крупная цифра числа НАД рамкой (ребёнок видит и цифру, и количество)
+            ctx.set_fill_style_str(if side == 0 { "#1565c0" } else { "#2e7d32" });
+            ctx.set_font("bold 44px Arial");
+            let s = format!("{}", num);
+            let nw = text_width(&ctx, &s);
+            let _ = ctx.fill_text(&s, fx + (fw - nw) / 2.0, fy - 12.0);
+
+            // Сетка зверьков внутри рамки: всегда 5 колонок, рядов
+            // (max_total+4)/5 (1..4 для уровней 5/10/15/20), чтобы ребёнок
+            // видел реальное количество. Ячейка и масштаб адаптируются:
+            // при 3+ рядах — компактнее, чтобы 15 и 20 зверьков помещались.
+            let cols = 5usize;
+            let rows = (self.max_total + 4) / 5;
+            let cell = if rows >= 3 { 24.0 } else { 26.0 };
+            let pet_scale = if rows >= 3 { 0.48 } else { 0.55 };
+            let grid_w = cols as f64 * cell;
+            let grid_h = rows as f64 * cell;
+            let gx = fx + (fw - grid_w) / 2.0;
+            let gy = fy + (fh - grid_h) / 2.0 + 10.0;
+            for i in 0..num as usize {
+                let col = i % cols;
+                let row = i / cols;
+                let px = gx + col as f64 * cell + cell / 2.0;
+                let py = gy + row as f64 * cell + cell / 2.0;
+                // Зверёк в рамке: компактный масштаб, чтобы сетка помещалась
+                ctx.save();
+                let _ = ctx.translate(px, py);
+                let _ = ctx.scale(pet_scale, pet_scale);
+                draw_pet_image(&ctx, assets, 0.0, 0.0, 0.0, Pet::ALL[i % 5]);
+                ctx.restore();
+            }
+        }
+
+        // По центру между рамками — пустая тактильная карточка со знаком «?»
+        let (fx0, fy0, fw0, fh0) = compare_frame_rect(0);
+        let (fx1, _, _, _) = compare_frame_rect(1);
+        let mid_x = (fx0 + fw0 + fx1) / 2.0;
+        let card_w = 56.0;
+        let card_h = 56.0;
+        let card_y = fy0 + fh0 / 2.0 - card_h / 2.0;
+        draw_tactile_card(&ctx, mid_x - card_w / 2.0, card_y, card_w, card_h, 14.0, "#fff8e1", "#f9a825");
+        ctx.set_fill_style_str("#e65100");
+        ctx.set_font("bold 34px Arial");
+        let _ = ctx.fill_text("?", mid_x - 10.0, card_y + card_h / 2.0 + 12.0);
+    }
+
+    /// Режим «Сравнение»: три крупные тактильные кнопки выбора знака:
+    /// `>` (Больше), `=` (Поровну), `<` (Меньше). Подсветка: зелёная —
+    /// верный выбор или подсказка после 2 ошибок; оранжевая — неверный.
+    fn draw_compare_signs(&mut self) {
+        let ctx = self.ctx.clone();
+        let signs = [">", "=", "<"];
+        let labels = ["Больше", "Поровну", "Меньше"];
+        for i in 0..3usize {
+            let (bx, by, bw, bh) = compare_sign_rect(i);
+            let press = self.btn_press[i];
+            let scale = 1.0 - press * 0.12;
+            let cx = bx + bw / 2.0;
+            let cy = by + bh / 2.0;
+            ctx.save();
+            let _ = ctx.translate(cx, cy);
+            let _ = ctx.scale(scale, scale);
+            ctx.begin_path();
+            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 12.0);
+            // Подсветка: верный знак (зелёная) или подсказка после 2 ошибок
+            let is_correct_btn = self.correct_btn == Some(i);
+            let is_hint = self.hint_active && i as u8 == self.correct_sign;
+            let is_wrong_btn = self.wrong_btn.map(|(w, _)| w == i).unwrap_or(false);
+            if is_correct_btn || is_hint {
+                ctx.set_fill_style_str("#c8e6c9");
+            } else if is_wrong_btn {
+                ctx.set_fill_style_str("#ffccbc");
+            } else if press > 0.3 {
+                ctx.set_fill_style_str("#ffe0b2");
+            } else {
+                ctx.set_fill_style_str("#fff3e0");
+            }
+            ctx.fill();
+            if is_correct_btn || is_hint {
+                ctx.set_stroke_style_str("#43a047");
+                ctx.set_line_width(4.0);
+            } else if is_wrong_btn {
+                ctx.set_stroke_style_str("#e64a19");
+                ctx.set_line_width(3.5);
+            } else {
+                ctx.set_stroke_style_str("#fb8c00");
+                ctx.set_line_width(2.0);
+            }
+            ctx.stroke();
+            // Крупный знак
+            ctx.set_fill_style_str("#e65100");
+            ctx.set_font("bold 34px Arial");
+            let sw = text_width(&ctx, signs[i]);
+            let _ = ctx.fill_text(signs[i], -sw / 2.0, -2.0);
+            // Подпись под знаком
+            ctx.set_fill_style_str("#6d4c41");
+            ctx.set_font("bold 12px Arial");
+            let lw = text_width(&ctx, labels[i]);
+            let _ = ctx.fill_text(labels[i], -lw / 2.0, 26.0);
             ctx.restore();
         }
     }

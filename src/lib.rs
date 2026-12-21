@@ -15,6 +15,7 @@ mod sorting;
 mod schedule;
 mod wardrobe;
 mod emotions;
+mod pecs;
 
 use common::{Assets, Cloud, Rng, Settings, Spring, CANVAS_H, CANVAS_W};
 
@@ -29,6 +30,8 @@ pub enum Screen {
     Schedule(schedule::ScheduleApp),
     Wardrobe(wardrobe::WardrobeApp),
     Emotions(emotions::EmotionsApp),
+    /// «Карточки просьб» — упрощённый PECS-коммуникатор (Блок B ROADMAP)
+    Pecs(pecs::PecsApp),
 }
 
 /// Общий счётчик звёзд (localStorage) — виден во всех экранах
@@ -149,6 +152,8 @@ impl App {
 
         // Синхронизируем снимок настроек для модулей игр (озвучка/тихий режим)
         SETTINGS_SNAPSHOT.with(|c| c.set((self.settings.quiet_mode, self.settings.sound_enabled)));
+        // Снимок общего счёта: похвала «серия из 5 шагов» читает его без APP.borrow()
+        SCORE_SNAPSHOT.with(|c| c.set(self.score.total));
 
         // Тихий режим («Сенсорное спокойствие»): облака стоят, погода не
         // меняется — чистый статичный пастельный фон без визуального шума.
@@ -250,6 +255,16 @@ impl App {
                         go_menu = true;
                     }
                 }
+                Screen::Pecs(app) => {
+                    if app.score_bump_requested {
+                        app.score_bump_requested = false;
+                        self.score.bump();
+                    }
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        go_menu = true;
+                    }
+                }
                 Screen::Menu => {}
             }
         }
@@ -340,6 +355,15 @@ impl App {
                     settings: &mut self.settings,
                 }),
                 Screen::Emotions(app) => emotions_tick(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                }),
+                Screen::Pecs(app) => pecs_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
                     assets: &mut *assets_ptr,
                     clouds: &mut *clouds_ptr,
@@ -448,11 +472,24 @@ impl App {
                     weather: &mut self.weather,
                     settings: &mut self.settings,
                 }),
+                Screen::Pecs(app) => pecs_draw(app, &mut SharedRef {
+                    ctx: &mut *ctx_ptr,
+                    assets: &mut *assets_ptr,
+                    clouds: &mut *clouds_ptr,
+                    score: &mut *score_ptr,
+                    reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
+                    settings: &mut self.settings,
+                }),
             }
         }
     }
 
     fn on_pointer_down(&mut self, x: f64, y: f64) {
+        // Снимок общего счёта обновляем при каждом нажатии: события внутри
+        // игр (озвучка похвалы «серия из 5 шагов») читают его через
+        // shared_score_total() — без APP.borrow() (иначе RefCell-панника)
+        SCORE_SNAPSHOT.with(|c| c.set(self.score.total));
         let mut new_screen = None;
         let mut need_redraw = false;
         {
@@ -550,6 +587,15 @@ impl App {
                         self.draw();
                     }
                 }
+                Screen::Pecs(app) => {
+                    app.on_mouse_down(x, y);
+                    if app.menu_requested {
+                        app.menu_requested = false;
+                        new_screen = Some(Screen::Menu);
+                    } else {
+                        self.draw();
+                    }
+                }
             }
         }
         if let Some(s) = new_screen {
@@ -570,6 +616,7 @@ impl App {
             Screen::Schedule(app) => app.on_mouse_move(x, y),
             Screen::Wardrobe(app) => app.on_mouse_move(x, y),
             Screen::Emotions(app) => app.on_mouse_move(x, y),
+            Screen::Pecs(app) => app.on_mouse_move(x, y),
         }
     }
 
@@ -590,6 +637,7 @@ impl App {
             Screen::Schedule(app) => app.on_mouse_up(),
             Screen::Wardrobe(app) => app.on_mouse_up(),
             Screen::Emotions(app) => app.on_mouse_up(),
+            Screen::Pecs(app) => app.on_mouse_up(),
         }
     }
 }
@@ -668,6 +716,14 @@ fn emotions_tick(emotions_app: &mut emotions::EmotionsApp, shared: &mut SharedRe
     emotions_app.tick_with(shared);
 }
 
+fn pecs_draw(pecs_app: &mut pecs::PecsApp, shared: &mut SharedRef) {
+    pecs_app.draw_with(shared);
+}
+
+fn pecs_tick(pecs_app: &mut pecs::PecsApp, shared: &mut SharedRef) {
+    pecs_app.tick_with(shared);
+}
+
 // ---------- Модуль меню ----------
 mod menu {
     use super::*;
@@ -684,16 +740,19 @@ mod menu {
         Schedule,
         Weather,
         Emotion,
+        /// «Карточки просьб» — речеваяbubble с точками (PECS)
+        Speech,
     }
 
-    /// Прямоугольники карточек-игр в меню: сетка 2 колонки × 4 ряда
-    /// (x=16/216, w=188, h=98; ряды y=114/222/330/438 — последний ряд
-    /// заканчивается на 536, строго выше холмов травы). Колонка/ряд: col*2+row.
+    /// Прямоугольники карточек-игр в меню: симметричная матрица 3 колонки ×
+    /// 3 ряда (9 разделов). w=122, h=124, отступы 11px; ряды y=118/253/388 —
+    /// последний ряд заканчивается на 512, строго выше холмов травы.
+    /// Колонка/ряд: col*3+row.
     fn card_rect(idx: usize) -> (f64, f64, f64, f64) {
-        let col = idx / 4;
-        let row = idx % 4;
-        let x = if col == 0 { 16.0 } else { 216.0 };
-        (x, 114.0 + row as f64 * 108.0, 188.0, 98.0)
+        let col = idx / 3;
+        let row = idx % 3;
+        let x = 16.0 + col as f64 * 133.0;
+        (x, 118.0 + row as f64 * 135.0, 122.0, 124.0)
     }
 
     /// Кнопки-переключатели настроек в главном меню — строка под App Bar
@@ -748,7 +807,8 @@ mod menu {
         // «Тихий фон» и «Озвучка» (Блок A ROADMAP — сенсорный комфорт)
         draw_settings_toggles(shared);
 
-        // Сетка 2 колонки × 4 ряда: все игры помещаются на экране без скролла
+        // Сетка 3 колонки × 3 ряда: все 9 разделов помещаются на экране
+        // без скролла (строго выше холмов травы, конец последнего ряда 512)
         draw_card(ctx.clone(), card_rect(0), "#e8f5e9", "#2e7d32", CardIcon::Clock, "Мои часы", "Учим время");
         draw_card(ctx.clone(), card_rect(1), "#fff3e0", "#e65100", CardIcon::Train, "Паровозик", "Плюс и минус");
         draw_card(ctx.clone(), card_rect(2), "#fce4ec", "#c2185b", CardIcon::Palette, "Цвета", "Оттенки и смеси");
@@ -756,7 +816,8 @@ mod menu {
         draw_card(ctx.clone(), card_rect(4), "#ede7f6", "#5e35b1", CardIcon::Sorting, "Сортировка", "По корзинам");
         draw_card(ctx.clone(), card_rect(5), "#e0f7fa", "#00838f", CardIcon::Schedule, "Расписание", "Сначала и потом");
         draw_card(ctx.clone(), card_rect(6), "#fffde7", "#f9a825", CardIcon::Weather, "Погода и вещи", "Одежда и рюкзак");
-        draw_card(ctx, card_rect(7), "#f3e5f5", "#7b1fa2", CardIcon::Emotion, "Эмоции", "Чувства и помощь");
+        draw_card(ctx.clone(), card_rect(7), "#f3e5f5", "#7b1fa2", CardIcon::Emotion, "Эмоции", "Чувства и помощь");
+        draw_card(ctx, card_rect(8), "#e8f5e9", "#00695c", CardIcon::Speech, "Карточки просьб", "Сказать что нужно");
 
         // Плашка «Точно сбросить?» — поверх карточек, чтобы их не перекрывала
         if *shared.reset_confirm {
@@ -771,9 +832,10 @@ mod menu {
         // Тактильная карточка без серой рамки: мягкий нижний бортик-тень
         draw_tactile_card(&ctx, x, y, w, h, 16.0, bg, "#b0bec5");
 
-        // Векторная иконка слева в круглой плашке (компактная, r=20)
-        let icon_cx = x + 34.0;
-        let icon_cy = y + h / 2.0;
+        // Векторная иконка в круглой плашке: по центру сверху карточки
+        // (в узкой карточке w=122 текст размещается ПОД иконкой)
+        let icon_cx = x + w / 2.0;
+        let icon_cy = y + 38.0;
         ctx.begin_path();
         let _ = ctx.arc(icon_cx, icon_cy, 20.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str("#ffffff");
@@ -947,15 +1009,39 @@ mod menu {
                 let _ = ctx.arc(icon_cx, icon_cy + 1.0, 6.0, 0.3, std::f64::consts::PI - 0.3);
                 ctx.stroke();
             }
+            CardIcon::Speech => {
+                // Карточки просьб: речевой пузырь с тремя точками (векторный)
+                ctx.set_fill_style_str("#00695c");
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx - 12.0, icon_cy - 10.0, 24.0, 16.0, 5.0);
+                ctx.fill();
+                // Хвостик пузыря
+                ctx.begin_path();
+                ctx.move_to(icon_cx - 4.0, icon_cy + 6.0);
+                ctx.line_to(icon_cx - 8.0, icon_cy + 12.0);
+                ctx.line_to(icon_cx + 1.0, icon_cy + 6.0);
+                ctx.close_path();
+                ctx.fill();
+                // Три точки внутри
+                ctx.set_fill_style_str("#ffffff");
+                for dx in [-6.0f64, 0.0, 6.0] {
+                    ctx.begin_path();
+                    let _ = ctx.arc(icon_cx + dx, icon_cy - 2.0, 1.8, 0.0, std::f64::consts::PI * 2.0);
+                    ctx.fill();
+                }
+            }
         }
 
-        // Заголовок и подзаголовок (текст справа от иконки, гарантированно внутри)
+        // Заголовок и подзаголовок: в узкой карточке (w=122) текст по центру
+        // ПОД иконкой (иконка сверху по центру)
         ctx.set_fill_style_str(accent);
-        ctx.set_font("bold 16px Arial");
-        let _ = ctx.fill_text(title, x + 62.0, y + h / 2.0 - 4.0);
-        ctx.set_font("12px Arial");
+        ctx.set_font("bold 13px Arial");
+        let tw = text_width(&ctx, title);
+        let _ = ctx.fill_text(title, x + (w - tw) / 2.0, y + h - 34.0);
+        ctx.set_font("11px Arial");
         ctx.set_fill_style_str("#546e7a");
-        let _ = ctx.fill_text(subtitle, x + 62.0, y + h / 2.0 + 16.0);
+        let sw = text_width(&ctx, subtitle);
+        let _ = ctx.fill_text(subtitle, x + (w - sw) / 2.0, y + h - 16.0);
     }
 
     /// Живая погода (общая): солнце/облака/дождик/снег с плавной сменой состояний.
@@ -1293,6 +1379,13 @@ mod menu {
                 Err(_) => {}
             }
         }
+        if point_in(x, y, card_rect(8)) {
+            let ctx = shared.ctx.clone();
+            match pecs::PecsApp::new(ctx) {
+                Ok(pecs_app) => return Some(Screen::Pecs(pecs_app)),
+                Err(_) => {}
+            }
+        }
         None
     }
 
@@ -1345,6 +1438,10 @@ pub fn debug_state() -> String {
                 Screen::Emotions(e) => {
                     out.push_str("screen=Emotions|");
                     out.push_str(&e.debug_info());
+                }
+                Screen::Pecs(p) => {
+                    out.push_str("screen=Pecs|");
+                    out.push_str(&p.debug_info());
                 }
             }
             out.push_str(&format!("|total={}", app.score.total));
@@ -1403,6 +1500,7 @@ pub fn goto_section(idx: u32) -> bool {
             5 => schedule::ScheduleApp::new(ctx).map(Screen::Schedule).ok(),
             6 => wardrobe::WardrobeApp::new(ctx).map(Screen::Wardrobe).ok(),
             7 => emotions::EmotionsApp::new(ctx).map(Screen::Emotions).ok(),
+            8 => pecs::PecsApp::new(ctx).map(Screen::Pecs).ok(),
             _ => None,
         };
         if let Some(s) = new_screen {
@@ -1427,15 +1525,24 @@ thread_local! {
         const { std::cell::Cell::new((false, false)) };
 }
 
+// Снимок общего счёта звёзд: обновляется каждый кадр в App::tick и при каждом
+// нажатии в App::on_pointer_down. Модули игр читают его через
+// shared_score_total() — без APP.borrow() внутри with_app (именно этот borrow
+// вызывал RefCell-панника «already mutably borrowed» и вешал интерфейс).
+thread_local! {
+    static SCORE_SNAPSHOT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Текущий снимок настроек: (quiet_mode, sound_enabled)
 pub fn app_settings() -> (bool, bool) {
     SETTINGS_SNAPSHOT.with(|c| c.get())
 }
 
 /// Общий счёт звёзд (для похвалы «серия из 5 шагов» в модулях игр).
-/// Читается из APP-снимка; если App ещё не создан — 0.
+/// Читается из SCORE_SNAPSHOT — без обращения к APP.borrow() (иначе
+/// RefCell-панника при вызове внутри on_pointer_down).
 pub fn shared_score_total() -> u32 {
-    APP.with(|cell| cell.borrow().as_ref().map(|a| a.score.total).unwrap_or(0))
+    SCORE_SNAPSHOT.with(|c| c.get())
 }
 
 thread_local! {

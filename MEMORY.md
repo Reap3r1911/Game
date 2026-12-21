@@ -263,3 +263,9 @@
 - `39b140b` — Improve Colors game: shuffle bag, 10 colors, glass task card, auto-next round.
 - Ранние: `a1c48b6`, `cb395c2`, `0470d93`, `b9620d2`, `1d3b0a2`, `9481958`,
   `d273e1f`, `6bb4699`, `abe6b67`, `5709a4e`, `7d761a2`.
+
+## Аудит 22.12.2026 — зафиксированные правила (не повторять)
+- `__appStopSound` глушит ВСЕ master-gain металлофона (Set `__musicMasters`), не только последний.
+- `__appSpeak`: pending-текст сбрасывать после успешного `speaking`/`pending`, иначе дубль на `touchend`.
+- Меню: клик только на `pointerup` (тап), свайп >8px — только прокрутка; не возвращать клик на `pointerdown`.
+- Музыка: сброс `done_at`/`play_queue` при открытии «?» и выходе домой (фаза 3 тоже).

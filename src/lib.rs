@@ -121,8 +121,8 @@ pub struct App {
     /// Обновляется перетаскиванием пальцем/мышью (порог 8px) и колёсиком мыши.
     pub menu_scroll_y: f64,
     /// Состояние жеста прокрутки меню: (нажато, стартовый Y указателя,
-    /// scroll на момент нажатия, флаг «был свайп»)
-    pub menu_drag: Option<(bool, f64, f64, bool)>,
+    /// scroll на момент нажатия, флаг «был свайп», стартовый X указателя)
+    pub menu_drag: Option<(bool, f64, f64, bool, f64)>,
 }
 
 impl App {
@@ -684,6 +684,30 @@ impl App {
         }
     }
 
+    /// Клик по меню по экранным координатам (таб/карточки/настройки).
+    /// Вызывается ТОЛЬКО из on_pointer_up, когда жест оказался тапом
+    /// (свайп <8px не дошёл до pointerdown-клика — иначе любой drag по
+    /// карточке открывал игру до порога свайпа, аудит 22.12.2026).
+    fn menu_click_at(&mut self, x: f64, y: f64) -> Option<Screen> {
+        let ctx_ptr: *mut CanvasRenderingContext2d = &mut self.ctx;
+        let assets_ptr: *mut Assets = &mut self.assets;
+        let clouds_ptr: *mut Vec<Cloud> = &mut self.clouds;
+        let score_ptr: *mut Score = &mut self.score;
+        let scroll = self.menu_scroll_y;
+        unsafe {
+            menu::click(&mut SharedRef {
+                ctx: &mut *ctx_ptr,
+                assets: &mut *assets_ptr,
+                clouds: &mut *clouds_ptr,
+                score: &mut *score_ptr,
+                reset_confirm: &mut self.reset_confirm,
+                weather: &mut self.weather,
+                settings: &mut self.settings,
+                menu_scroll_y: scroll,
+            }, x, y, scroll)
+        }
+    }
+
     fn on_pointer_down(&mut self, x: f64, y: f64) {
         // Снимок общего счёта обновляем при каждом нажатии: события внутри
         // игр (озвучка похвалы «серия из 5 шагов») читают его через
@@ -695,27 +719,11 @@ impl App {
             let screen_ref = &mut self.screen;
             match screen_ref {
                 Screen::Menu => {
-                    // Старт жеста прокрутки меню: запоминаем стартовый Y и
-                    // текущую прокрутку; тап (<8px) откроет игру, свайп —
-                    // прокрутит список (обрабатывается в on_pointer_move/up)
-                    self.menu_drag = Some((true, y, self.menu_scroll_y, false));
-                    let ctx_ptr: *mut CanvasRenderingContext2d = &mut self.ctx;
-                    let assets_ptr: *mut Assets = &mut self.assets;
-                    let clouds_ptr: *mut Vec<Cloud> = &mut self.clouds;
-                    let score_ptr: *mut Score = &mut self.score;
-                    unsafe {
-                        new_screen = menu::click(&mut SharedRef {
-                            ctx: &mut *ctx_ptr,
-                            assets: &mut *assets_ptr,
-                            clouds: &mut *clouds_ptr,
-                            score: &mut *score_ptr,
-                            reset_confirm: &mut self.reset_confirm,
-                    weather: &mut self.weather,
-                    settings: &mut self.settings,
-                    menu_scroll_y: self.menu_scroll_y,
-                        }, x, y, self.menu_scroll_y);
-                    }
-                    need_redraw = true; // сразу показать подтверждение сброса / новый экран
+                    // Старт жеста прокрутки меню: запоминаем стартовые X/Y и
+                    // текущую прокрутку. Клик НЕ выполняем на pointerdown —
+                    // ждём pointerup: тап (<8px) откроет игру, свайп только
+                    // прокрутит список (иначе drag по карточке открывал игру).
+                    self.menu_drag = Some((true, y, self.menu_scroll_y, false, x));
                 }
                 Screen::Clock(app) => {
                     app.on_mouse_down(x, y);
@@ -858,7 +866,7 @@ impl App {
         match &mut self.screen {
             // Прокрутка меню перетаскиванием: порог 8px отделяет свайп от тапа
             Screen::Menu => {
-                if let Some((_, start_y, start_scroll, was_swipe)) = self.menu_drag.as_mut() {
+                if let Some((_, start_y, start_scroll, was_swipe, _)) = self.menu_drag.as_mut() {
                     let dy = y - *start_y;
                     if dy.abs() > 8.0 {
                         *was_swipe = true;
@@ -888,11 +896,15 @@ impl App {
 
     fn on_pointer_up(&mut self) {
         match &mut self.screen {
-            // Завершение жеста прокрутки меню: если был свайп — не открываем
-            // игру по отпусканию пальца (тап обрабатывается в on_pointer_down)
+            // Завершение жеста прокрутки меню: тап — выполнить клик
+            // (pointerdown только стартовал жест), свайп — не открывать игру
             Screen::Menu => {
-                if let Some((_, _, _, was_swipe)) = self.menu_drag.take() {
+                if let Some((_, start_y, _, was_swipe, start_x)) = self.menu_drag.take() {
                     if was_swipe {
+                        self.draw();
+                    } else if let Some(s) = self.menu_click_at(start_x, start_y) {
+                        self.goto(s);
+                    } else {
                         self.draw();
                     }
                 }

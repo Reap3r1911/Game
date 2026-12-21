@@ -71,7 +71,7 @@
     <input id="puzzle-file-input" type="file" accept="image/*" style="display:none">
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000700';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000701';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -205,9 +205,14 @@
             if (!text) return;
             // Сохраняем текст: если системный speak() заблокирован (не в
             // доверенном жесте), глобальный слушатель touchend/click
-            // запустит фразу синхронно из доверенного события
+            // запустит фразу синхронно из доверенного события. Если фраза
+            // уже реально играет/в очереди — pending НЕ оставляем, иначе
+            // unlockTts на touchend продублирует её (аудит 22.12.2026).
             window.__pendingSpeakText = text;
             speakWithSynth(text);
+            if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+                window.__pendingSpeakText = null;
+            }
         };
 
         window.__appStopSpeak = function () {
@@ -348,11 +353,15 @@
                 oGain.connect(master);
                 master.connect(ctx.destination);
 
-                // Удержание master-gain для __appStopSound (глушение всех нот)
-                window.__musicMaster = master;
+                // Удержание master-gain для __appStopSound (глушение всех нот).
+                // Все активные master'ы в Set: раньше хранился только последний,
+                // и перекрывающиеся ноты продолжали звучать после выхода (аудит).
+                window.__musicMasters = window.__musicMasters || new Set();
+                window.__musicMasters.add(master);
+                const releaseMaster = () => { if (window.__musicMasters) window.__musicMasters.delete(master); };
                 activeOscillators += 2;
                 osc.onended = function () { activeOscillators -= 1; };
-                overtone.onended = function () { activeOscillators -= 1; };
+                overtone.onended = function () { activeOscillators -= 1; releaseMaster(); };
 
                 osc.start(now);
                 overtone.start(now);
@@ -370,8 +379,17 @@
         window.__appStopSound = function () {
             if (!audioCtx) return;
             try {
-                // Глушим последний master-gain и все активные осцилляторы
+                // Глушим ВСЕ активные master-gain (перекрывающиеся ноты),
+                // а не только последний
                 const now = audioCtx.currentTime;
+                if (window.__musicMasters) {
+                    for (const master of window.__musicMasters) {
+                        master.gain.cancelScheduledValues(now);
+                        master.gain.setValueAtTime(0.0001, now);
+                        try { master.disconnect(); } catch (e) {}
+                    }
+                    window.__musicMasters.clear();
+                }
                 if (window.__musicMaster) {
                     window.__musicMaster.gain.cancelScheduledValues(now);
                     window.__musicMaster.gain.setValueAtTime(0.0001, now);

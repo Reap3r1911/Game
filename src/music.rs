@@ -512,10 +512,14 @@ impl MusicApp {
         let (hbx, hby, hbw, hbh) = help_button_rect();
         if point_in_rect(x, y, hbx, hby, hbw, hbh) {
             self.show_help = true;
-            if self.state.phase == 1 {
-                self.state.phase = 0;
-                self.state.play_idx = -1;
-            }
+            // Останавливаем ВСЮ авто-демонстрацию: пример (фаза 1) и паузу
+            // похвалы (фаза 3, автостарт новой мелодии через 1.5с) — иначе
+            // tick запустил бы новую мелодию под оверлеем (аудит 22.12.2026)
+            self.state.phase = 0;
+            self.state.play_idx = -1;
+            self.state.play_queue.clear();
+            self.state.done_at = None;
+            self.stop_sound();
             crate::common::speak(
                 "Это радужный металлофон! Нажимай на цветные пластины — каждая поёт свою нотку. Во второй игре послушай мелодию и повтори её.",
                 Self::sound_on(),
@@ -528,6 +532,8 @@ impl MusicApp {
         if point_in_rect(x, y, 16.0, 16.0, 48.0, 44.0) {
             self.state.phase = 0;
             self.state.play_idx = -1;
+            self.state.play_queue.clear();
+            self.state.done_at = None;
             self.stop_sound();
             self.menu_requested = true;
             return;

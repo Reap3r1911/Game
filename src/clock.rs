@@ -385,8 +385,9 @@ impl ClockApp {
                 break;
             }
         }
-        // Перемешиваем (Фишер–Йетс)
-        for i in (1..4).rev() {
+        // Перемешиваем (Фишер–Йетс) по фактической длине (аудит: не паниковать
+        // при uniq.len() != 4 — вариант ниже защищён get().unwrap_or)
+        for i in (1..uniq.len()).rev() {
             let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
             uniq.swap(i, j);
         }
@@ -395,7 +396,12 @@ impl ClockApp {
         self.state.elapsed_start_min = start;
         self.state.elapsed_interval_min = interval;
         self.state.elapsed_target_min = target;
-        self.state.elapsed_options = [uniq[0], uniq[1], uniq[2], uniq[3]];
+        self.state.elapsed_options = [
+            uniq.get(0).copied().unwrap_or(interval),
+            uniq.get(1).copied().unwrap_or(interval),
+            uniq.get(2).copied().unwrap_or(interval),
+            uniq.get(3).copied().unwrap_or(interval),
+        ];
         self.state.elapsed_correct_idx = correct_idx;
         self.state.elapsed_wrong_streak = 0;
         self.state.elapsed_hint_active = false;

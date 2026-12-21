@@ -10,7 +10,8 @@ use crate::common::*;
 /// Орган на силуэте
 struct Organ {
     name: &'static str,
-    emoji: &'static str,
+    /// Векторная иконка (рисуются средствами canvas, одинаково на всех устройствах)
+    icon: IconKind,
     /// Простое описание функции («Зачем нужен?»)
     func: &'static str,
     /// Центр органа на силуэте (координаты канваса 420x810)
@@ -22,13 +23,24 @@ struct Organ {
     color: &'static str,
 }
 
+/// Вид векторной иконки органа
+#[derive(Clone, Copy, PartialEq)]
+enum IconKind {
+    Brain,
+    Heart,
+    Lungs,
+    Stomach,
+    Liver,
+    Kidneys,
+}
+
 const ORGANS: [Organ; 6] = [
-    Organ { name: "Мозг", emoji: "🧠", func: "Помогает думать и управлять телом", cx: 210.0, cy: 175.0, r: 34.0, color: "#f8bbd0" },
-    Organ { name: "Сердце", emoji: "❤️", func: "Качает кровь по всему телу", cx: 232.0, cy: 330.0, r: 30.0, color: "#ef9a9a" },
-    Organ { name: "Лёгкие", emoji: "🫁", func: "Помогают дышать воздухом", cx: 185.0, cy: 325.0, r: 34.0, color: "#b3e5fc" },
-    Organ { name: "Желудок", emoji: "🟤", func: "Переваривает еду и даёт силы", cx: 205.0, cy: 400.0, r: 30.0, color: "#ffcc80" },
-    Organ { name: "Печень", emoji: "🟥", func: "Очищает организм от лишнего", cx: 250.0, cy: 395.0, r: 28.0, color: "#ce93d8" },
-    Organ { name: "Почки", emoji: "💧", func: "Фильтруют лишнюю воду из крови", cx: 210.0, cy: 460.0, r: 28.0, color: "#a5d6a7" },
+    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать и управлять телом", cx: 210.0, cy: 235.0, r: 34.0, color: "#f8bbd0" },
+    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу", cx: 232.0, cy: 375.0, r: 30.0, color: "#ef9a9a" },
+    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают дышать воздухом", cx: 185.0, cy: 368.0, r: 34.0, color: "#b3e5fc" },
+    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду и даёт силы", cx: 205.0, cy: 438.0, r: 30.0, color: "#ffcc80" },
+    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от лишнего", cx: 250.0, cy: 432.0, r: 28.0, color: "#ce93d8" },
+    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют лишнюю воду из крови", cx: 210.0, cy: 495.0, r: 28.0, color: "#a5d6a7" },
 ];
 
 /// Режим внутри раздела
@@ -218,11 +230,12 @@ impl OrgansApp {
 
     fn draw_header(&mut self) {
         let ctx = self.ctx.clone();
+        // Заголовок чуть левее и компактнее — не наезжает на бейдж со звёздами справа
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 26px Arial");
+        ctx.set_font("bold 21px Arial");
         let title = "🫀 Органы человека";
         let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 118.0);
+        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0 - 14.0, 118.0);
     }
 
     /// Переключатель режимов «Где находится?» / «Зачем нужен?»
@@ -252,16 +265,18 @@ impl OrgansApp {
         }
     }
 
-    /// Добрый схематичный силуэт человека (голова, туловище, руки, ноги)
+    /// Добрый схематичный силуэт человека (голова, туловище, руки, ноги).
+    /// Силуэт опущен ниже и компактнее по высоте — голова не перекрывает
+    /// переключатель режимов и текст вопроса.
     fn draw_silhouette(&mut self) {
         let ctx = self.ctx.clone();
         // Мягкий тёплый силуэт — «friendly», без деталей анатомии
         let body = "#ffe0b2";
         let outline = "#ffb74d";
 
-        // Голова
+        // Голова (центр ниже: 235 вместо 175)
         ctx.begin_path();
-        let _ = ctx.arc(210.0, 175.0, 48.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.arc(210.0, 235.0, 42.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
@@ -270,13 +285,13 @@ impl OrgansApp {
 
         // Шея
         ctx.begin_path();
-        round_rect(&ctx, 196.0, 218.0, 28.0, 22.0, 6.0);
+        round_rect(&ctx, 198.0, 274.0, 24.0, 16.0, 5.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
 
-        // Туловище (скруглённый прямоугольник)
+        // Туловище (скруглённый прямоугольник, компактнее по высоте)
         ctx.begin_path();
-        round_rect(&ctx, 150.0, 238.0, 120.0, 240.0, 40.0);
+        round_rect(&ctx, 152.0, 288.0, 116.0, 210.0, 36.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
@@ -285,47 +300,45 @@ impl OrgansApp {
 
         // Руки (скруглённые прямоугольники по бокам)
         ctx.begin_path();
-        round_rect(&ctx, 118.0, 250.0, 30.0, 170.0, 15.0);
+        round_rect(&ctx, 122.0, 296.0, 28.0, 150.0, 14.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
         ctx.begin_path();
-        round_rect(&ctx, 272.0, 250.0, 30.0, 170.0, 15.0);
+        round_rect(&ctx, 270.0, 296.0, 28.0, 150.0, 14.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
 
-        // Ноги
+        // Ноги (короче)
         ctx.begin_path();
-        round_rect(&ctx, 165.0, 470.0, 36.0, 130.0, 18.0);
+        round_rect(&ctx, 167.0, 492.0, 34.0, 105.0, 17.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
         ctx.begin_path();
-        round_rect(&ctx, 219.0, 470.0, 36.0, 130.0, 18.0);
+        round_rect(&ctx, 219.0, 492.0, 34.0, 105.0, 17.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
 
-        //Orgаны: пастельные овалы с подписями-иконками
+        // Органы: пастельные овалы с векторными иконками внутри
         for (i, organ) in ORGANS.iter().enumerate() {
             let is_target = self.state.mode == SubMode::Where && i == self.state.target_idx;
             let is_hint = self.state.hint_active && is_target;
-            ctx.save();
             if is_hint {
                 // Мягкая пульсирующая подсветка нужной зоны
+                ctx.save();
                 let pulse = 0.85 + 0.15 * ((js_sys::Date::now() / 500.0) % std::f64::consts::PI).sin();
                 ctx.set_global_alpha(0.35 * pulse);
                 ctx.begin_path();
                 let _ = ctx.arc(organ.cx, organ.cy, organ.r + 12.0 * pulse, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str("#66bb6a");
                 ctx.fill();
-                ctx.restore();
-            } else {
                 ctx.restore();
             }
             // Сам орган — мягкий овал
@@ -336,11 +349,124 @@ impl OrgansApp {
             ctx.set_stroke_style_str("#8d6e63");
             ctx.set_line_width(2.0);
             ctx.stroke();
-            // Иконка-эмодзи внутри органа
-            ctx.set_font("20px Arial");
-            let tw = text_width(&ctx, organ.emoji);
-            let _ = ctx.fill_text(organ.emoji, organ.cx - tw / 2.0, organ.cy + 7.0);
+            // Векторная иконка органа внутри (без эмодзи — работает на всех устройствах)
+            self.draw_organ_icon(organ.icon, organ.cx, organ.cy);
         }
+    }
+
+    /// Векторные иконки органов средствами canvas: одинаково красиво
+    /// отображаются на iPhone, Android и ПК (эмодзи 🫁🟤🟥 не поддерживаются)
+    fn draw_organ_icon(&self, kind: IconKind, cx: f64, cy: f64) {
+        let ctx = self.ctx.clone();
+        ctx.save();
+        let _ = ctx.translate(cx, cy);
+        match kind {
+            IconKind::Brain => {
+                // Мозг: розоватый «мозговой» овал с извилинами
+                ctx.set_stroke_style_str("#ad1457");
+                ctx.set_line_width(2.0);
+                ctx.begin_path();
+                let _ = ctx.arc(-6.0, 0.0, 9.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                ctx.begin_path();
+                let _ = ctx.arc(6.0, 0.0, 9.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                // Извилины
+                ctx.set_line_width(1.5);
+                ctx.begin_path();
+                ctx.move_to(-10.0, -3.0);
+                ctx.line_to(-6.0, 1.0);
+                ctx.line_to(-2.0, -3.0);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(2.0, -3.0);
+                ctx.line_to(6.0, 1.0);
+                ctx.line_to(10.0, -3.0);
+                ctx.stroke();
+            }
+            IconKind::Heart => {
+                // Сердце: два полукруга + низ треугольником
+                ctx.set_fill_style_str("#c62828");
+                ctx.begin_path();
+                let _ = ctx.arc(-5.0, -3.0, 6.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(5.0, -3.0, 6.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                ctx.move_to(-10.5, -1.0);
+                ctx.line_to(0.0, 11.0);
+                ctx.line_to(10.5, -1.0);
+                ctx.close_path();
+                ctx.fill();
+            }
+            IconKind::Lungs => {
+                // Лёгкие: две розовые доли с трахеей
+                ctx.set_fill_style_str("#f48fb1");
+                ctx.begin_path();
+                let _ = ctx.ellipse(-7.0, 2.0, 6.5, 10.0, -0.15, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.ellipse(7.0, 2.0, 6.5, 10.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Трахея
+                ctx.set_stroke_style_str("#ad1457");
+                ctx.set_line_width(2.5);
+                ctx.begin_path();
+                ctx.move_to(0.0, -12.0);
+                ctx.line_to(0.0, -4.0);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(0.0, -4.0);
+                ctx.line_to(-5.0, 0.0);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(0.0, -4.0);
+                ctx.line_to(5.0, 0.0);
+                ctx.stroke();
+            }
+            IconKind::Stomach => {
+                // Желудок: контур «мешочка» с переходом в пищевод
+                ctx.set_stroke_style_str("#e65100");
+                ctx.set_line_width(2.5);
+                ctx.begin_path();
+                ctx.move_to(-4.0, -12.0);
+                ctx.bezier_curve_to(-12.0, -8.0, -12.0, 6.0, -4.0, 10.0);
+                ctx.bezier_curve_to(4.0, 13.0, 11.0, 8.0, 10.0, 0.0);
+                ctx.bezier_curve_to(9.0, -6.0, 4.0, -8.0, 2.0, -12.0);
+                ctx.stroke();
+            }
+            IconKind::Liver => {
+                // Печень: контур крупного «клина»
+                ctx.set_fill_style_str("#8d6e63");
+                ctx.begin_path();
+                ctx.move_to(-12.0, -4.0);
+                ctx.bezier_curve_to(-6.0, -10.0, 8.0, -10.0, 12.0, -2.0);
+                ctx.bezier_curve_to(13.0, 4.0, 6.0, 9.0, -2.0, 8.0);
+                ctx.bezier_curve_to(-9.0, 7.0, -13.0, 2.0, -12.0, -4.0);
+                ctx.close_path();
+                ctx.fill();
+            }
+            IconKind::Kidneys => {
+                // Почки: два боба с мочеточниками
+                ctx.set_fill_style_str("#558b2f");
+                ctx.begin_path();
+                let _ = ctx.ellipse(-7.0, 0.0, 5.0, 9.0, 0.2, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.ellipse(7.0, 0.0, 5.0, 9.0, -0.2, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Впадины (рисуются цветом органа — «бобовая» форма)
+                ctx.set_fill_style_str("#a5d6a7");
+                ctx.begin_path();
+                let _ = ctx.arc(-3.5, 0.0, 2.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(10.5, 0.0, 2.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
     }
 
     /// Режим «Где находится?»: задание + силуэт + три карточки-названия
@@ -389,9 +515,9 @@ impl OrgansApp {
             let organ = &ORGANS[self.state.card_idxs[i]];
             ctx.set_fill_style_str("#37474f");
             ctx.set_font("bold 15px Arial");
-            let label = format!("{} {}", organ.emoji, organ.name);
-            let tw = text_width(&ctx, &label);
-            let _ = ctx.fill_text(&label, -tw / 2.0, 6.0);
+            let label = organ.name;
+            let tw = text_width(&ctx, label);
+            let _ = ctx.fill_text(label, -tw / 2.0, 6.0);
             ctx.restore();
         }
     }
@@ -401,10 +527,20 @@ impl OrgansApp {
         let ctx = self.ctx.clone();
         let organ = &ORGANS[self.state.target_idx];
 
-        // Крупная иконка органа
-        ctx.set_font("72px Arial");
-        let tw = text_width(&ctx, organ.emoji);
-        let _ = ctx.fill_text(organ.emoji, (CANVAS_W - tw) / 2.0, 260.0);
+        // Крупная векторная иконка органа на мягком круге
+        ctx.begin_path();
+        let _ = ctx.arc(CANVAS_W / 2.0, 250.0, 62.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str(organ.color);
+        ctx.fill();
+        ctx.set_stroke_style_str("#8d6e63");
+        ctx.set_line_width(3.0);
+        ctx.stroke();
+        // Иконка в 2.5 раза крупнее обычной
+        ctx.save();
+        let _ = ctx.translate(CANVAS_W / 2.0, 250.0);
+        let _ = ctx.scale(2.5, 2.5);
+        self.draw_organ_icon(organ.icon, 0.0, 0.0);
+        ctx.restore();
 
         // Название
         ctx.set_fill_style_str("#37474f");

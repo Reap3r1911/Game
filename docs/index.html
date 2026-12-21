@@ -96,9 +96,10 @@
 <body>
     <h1>Учимся играя</h1>
     <nav id="nav">
-        <button data-section="0" class="active">🕒 Время</button>
-        <button data-section="1">🎨 Цвета</button>
-        <button data-section="2">🫀 Органы</button>
+        <button data-section="0">🕒 Время</button>
+        <button data-section="1">🚂 Счёт</button>
+        <button data-section="2">🎨 Цвета</button>
+        <button data-section="3">🫀 Органы</button>
     </nav>
     <div id="game-wrap">
         <canvas id="clock-canvas"></canvas>
@@ -141,7 +142,10 @@
             window.debugState = () => debug_state();
             fitCanvas();
 
-            // Верхняя навигация: переключение разделов без прокрутки
+            // Верхняя навигация: переключение разделов без прокрутки.
+            // На главном экране (меню) ни одна кнопка не подсвечена —
+            // сбрасываем активный класс при загрузке и при клике по канвасу
+            // на кнопку «Меню» внутри игры.
             const navButtons = document.querySelectorAll('#nav button');
             navButtons.forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -151,6 +155,17 @@
                         btn.classList.add('active');
                     }
                 });
+            });
+
+            // Если пользователь вернулся в главное меню (кнопка «Меню» на канвасе),
+            // сбрасываем подсветку кнопок навигации.
+            const canvas = document.getElementById('clock-canvas');
+            canvas.addEventListener('pointerdown', () => {
+                setTimeout(() => {
+                    if (window.debugState && window.debugState().startsWith('screen=Menu')) {
+                        navButtons.forEach(b => b.classList.remove('active'));
+                    }
+                }, 50);
             });
         }
 

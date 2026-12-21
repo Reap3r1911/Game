@@ -438,9 +438,9 @@ mod menu {
     use super::*;
     use crate::common::{round_rect, text_width, draw_star};
 
-    /// Прямоугольники карточек-игр в меню
+    /// Прямоугольники карточек-игр в меню (сетка 2×2, все 4 игры без скролла)
     fn card_clock() -> (f64, f64, f64, f64) {
-        (35.0, 250.0, 350.0, 170.0)
+        (18.0, 205.0, 187.0, 130.0)
     }
 
     /// Кнопка «Сбросить счёт» (рядом с бейджем ⭐, требует подтверждения)
@@ -457,7 +457,17 @@ mod menu {
     }
 
     fn card_train() -> (f64, f64, f64, f64) {
-        (35.0, 450.0, 350.0, 170.0)
+        (215.0, 205.0, 187.0, 130.0)
+    }
+
+    /// Карточка «Цвета»
+    fn card_colors() -> (f64, f64, f64, f64) {
+        (18.0, 350.0, 187.0, 130.0)
+    }
+
+    /// Карточка «Органы человека»
+    fn card_organs() -> (f64, f64, f64, f64) {
+        (215.0, 350.0, 187.0, 130.0)
     }
 
     pub fn draw(shared: &mut SharedRef) {
@@ -488,10 +498,10 @@ mod menu {
 
         // Заголовок (ниже панели со звёздами и кнопкой сброса, чтобы не наезжал)
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 34px Arial");
+        ctx.set_font("bold 28px Arial");
         let title = "Выбери игру";
         let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 175.0);
+        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 165.0);
 
         // Бейдж общего счёта звёзд (справа вверху, как в играх)
         draw_score_badge(shared);
@@ -499,10 +509,11 @@ mod menu {
         // Кнопка сброса счёта (плашка подтверждения рисуется поверх карточек в конце)
         draw_reset_button(shared);
 
-        // Карточка «Мои часы»
-        draw_card(ctx.clone(), card_clock(), "#e8f5e9", "#2e7d32", "🕐", "Мои часы", "Научись читать время", 26.0);
-        // Карточка «Весёлый паровозик» (заголовок на 3px меньше, чтобы влезал в рамку)
-        draw_card(ctx, card_train(), "#fff3e0", "#e65100", "🚂", "Весёлый паровозик", "Учись считать: плюс и минус", 23.0);
+        // Сетка 2×2: все четыре игры помещаются на экране без скролла
+        draw_card(ctx.clone(), card_clock(), "#e8f5e9", "#2e7d32", "🕐", "Мои часы", "Научись читать время", 17.0);
+        draw_card(ctx.clone(), card_train(), "#fff3e0", "#e65100", "🚂", "Весёлый паровозик", "Учись считать: плюс и минус", 14.0);
+        draw_card(ctx.clone(), card_colors(), "#fce4ec", "#c2185b", "🎨", "Цвета", "Изучай цвета и оттенки", 17.0);
+        draw_card(ctx, card_organs(), "#e3f2fd", "#1565c0", "🫀", "Органы человека", "Узнай, как устроено тело", 14.0);
 
         // Плашка «Точно сбросить?» — поверх карточек, чтобы их не перекрывала
         if *shared.reset_confirm {
@@ -513,24 +524,24 @@ mod menu {
     fn draw_card(ctx: CanvasRenderingContext2d, rect: (f64, f64, f64, f64), bg: &str, accent: &str, icon: &str, title: &str, subtitle: &str, title_size: f64) {
         let (x, y, w, h) = rect;
         ctx.begin_path();
-        round_rect(&ctx, x, y, w, h, 22.0);
+        round_rect(&ctx, x, y, w, h, 18.0);
         ctx.set_fill_style_str(bg);
         ctx.fill();
         ctx.set_stroke_style_str(accent);
-        ctx.set_line_width(3.5);
+        ctx.set_line_width(3.0);
         ctx.stroke();
 
-        // Иконка крупно слева
-        ctx.set_font("56px Arial");
-        let _ = ctx.fill_text(icon, x + 28.0, y + h / 2.0 + 20.0);
+        // Иконка слева (компактная)
+        ctx.set_font("40px Arial");
+        let _ = ctx.fill_text(icon, x + 16.0, y + h / 2.0 + 14.0);
 
-        // Заголовок и подзаголовок
+        // Заголовок и подзаголовок (текст слева от иконки)
         ctx.set_fill_style_str(accent);
         ctx.set_font(&format!("bold {}px Arial", title_size));
-        let _ = ctx.fill_text(title, x + 110.0, y + h / 2.0 - 8.0);
-        ctx.set_font("15px Arial");
+        let _ = ctx.fill_text(title, x + 68.0, y + h / 2.0 - 10.0);
+        ctx.set_font("12px Arial");
         ctx.set_fill_style_str("#546e7a");
-        let _ = ctx.fill_text(subtitle, x + 110.0, y + h / 2.0 + 22.0);
+        let _ = ctx.fill_text(subtitle, x + 68.0, y + h / 2.0 + 14.0);
     }
 
     /// Облака (общие): рисуются на всех экранах
@@ -681,6 +692,22 @@ mod menu {
                 Ok(train_app) => return Some(Screen::Train(train_app)),
                 Err(_) => {}
             }
+            return None;
+        }
+        if point_in(x, y, card_colors()) {
+            let ctx = shared.ctx.clone();
+            match colors::ColorsApp::new(ctx) {
+                Ok(colors_app) => return Some(Screen::Colors(colors_app)),
+                Err(_) => {}
+            }
+            return None;
+        }
+        if point_in(x, y, card_organs()) {
+            let ctx = shared.ctx.clone();
+            match organs::OrgansApp::new(ctx) {
+                Ok(organs_app) => return Some(Screen::Organs(organs_app)),
+                Err(_) => {}
+            }
         }
         None
     }
@@ -755,7 +782,8 @@ impl ClockGame {
 }
 
 /// Переключение раздела из JS (верхняя навигация в index.html):
-/// 0 = Время (часы), 1 = Цвета, 2 = Органы. Возвращает true при успехе.
+/// 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы.
+/// Возвращает true при успехе.
 #[wasm_bindgen]
 pub fn goto_section(idx: u32) -> bool {
     let mut ok = false;
@@ -765,8 +793,11 @@ pub fn goto_section(idx: u32) -> bool {
             0 => clock::ClockApp::new(ctx, &mut Rng((js_sys::Date::now() as u32).max(1)))
                 .map(Screen::Clock)
                 .ok(),
-            1 => colors::ColorsApp::new(ctx).map(Screen::Colors).ok(),
-            2 => organs::OrgansApp::new(ctx).map(Screen::Organs).ok(),
+            1 => train::TrainApp::new(ctx, app.score.total)
+                .map(Screen::Train)
+                .ok(),
+            2 => colors::ColorsApp::new(ctx).map(Screen::Colors).ok(),
+            3 => organs::OrgansApp::new(ctx).map(Screen::Organs).ok(),
             _ => None,
         };
         if let Some(s) = new_screen {

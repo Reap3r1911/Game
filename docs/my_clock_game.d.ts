@@ -14,7 +14,8 @@ export function debug_state(): string;
 
 /**
  * Переключение раздела из JS (верхняя навигация в index.html):
- * 0 = Время (часы), 1 = Цвета, 2 = Органы. Возвращает true при успехе.
+ * 0 = Время (часы), 1 = Счёт (паровозик), 2 = Цвета, 3 = Органы.
+ * Возвращает true при успехе.
  */
 export function goto_section(idx: number): boolean;
 

@@ -175,10 +175,13 @@ impl PuzzlesApp {
 
     // ---------- Оффскрин-канвас: встроенные сюжеты и фото пользователя ----------
 
-    /// Подхватить пользовательское фото из JS (__puzzleCustomReady), если есть
-    fn poll_custom_photo(&mut self) {
-        let Some(window) = web_sys::window() else { return };
-        let Ok(ready) = js_sys::Reflect::get(&window, &js_sys::JsString::from("__puzzleCustomReady")) else { return };
+    /// Подхватить пользовательское фото из JS (__puzzleCustomReady), если есть.
+    /// Возвращает true, если фото подхвачено в этом тике (финальное QA
+    /// 22.12.2026: повторный выбор фото во время активного кастомного раунда
+    /// тоже должен перезапускать раунд).
+    fn poll_custom_photo(&mut self) -> bool {
+        let Some(window) = web_sys::window() else { return false };
+        let Ok(ready) = js_sys::Reflect::get(&window, &js_sys::JsString::from("__puzzleCustomReady")) else { return false };
         if ready == JsValue::TRUE {
             // Сбрасываем флаг — фото уже на канвасе, используем его
             let _ = js_sys::Reflect::set(
@@ -187,7 +190,9 @@ impl PuzzlesApp {
                 &JsValue::FALSE,
             );
             self.state.custom_photo = true;
+            return true;
         }
+        false
     }
 
     /// Вызвать JS-мост window.__pickPuzzleImage() (кнопка «📷 Своё фото»)
@@ -628,10 +633,11 @@ impl PuzzlesApp {
         let _dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
         self.last_frame_ms = now_ms;
 
-        // Пользовательское фото из JS? (кнопка «📷 Своё фото»)
-        let was_custom = self.state.custom_photo;
-        self.poll_custom_photo();
-        if self.state.custom_photo && !was_custom {
+        // Пользовательское фото из JS? (кнопка «📷 Своё фото»). Раунд
+        // перезапускается при КАЖДОМ подхвате — включая повторный выбор
+        // фото во время активного кастомного раунда (иначе собранные
+        // детали оставались бы на новом изображении, финальное QA 22.12.2026)
+        if self.poll_custom_photo() {
             // Фото подхвачено: новый раунд на картинке пользователя
             self.state.start_round();
             self.set_message("Пазл из твоей картинки!");

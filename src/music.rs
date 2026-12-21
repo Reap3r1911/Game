@@ -545,10 +545,23 @@ impl MusicApp {
             if point_in_rect(x, y, gx, gy, gw, gh) {
                 if self.state.mode != i {
                     self.state.mode = i;
-                    // При входе в режим повтора — сразу начинаем мелодию
-                    if i == 1 && self.state.phase == 0 {
+                    if i == 1 {
+                        // Вход в режим повтора — ВСЕГДА начинаем мелодию
+                        // заново: при быстром переключении во время демонстрации
+                        // (фаза 1/3) старый note_started_at пропускал бы ноты
+                        // при повторном входе (финальное QA 22.12.2026)
                         self.state.start_playback();
                         crate::common::speak("Слушай внимательно!", Self::sound_on());
+                    } else {
+                        // Выход из режима повтора — глушим звучащие ноты
+                        // демонстрации и сбрасываем фазы: звук не должен
+                        // звучать поверх «Свободной игры» (РАС-стандарт),
+                        // а фаза 1/3 не должна «доигрываться» при возврате
+                        self.stop_sound();
+                        self.state.phase = 0;
+                        self.state.play_idx = -1;
+                        self.state.play_queue.clear();
+                        self.state.done_at = None;
                     }
                 }
                 return;

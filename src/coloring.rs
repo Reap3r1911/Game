@@ -24,6 +24,12 @@ const OUTLINE: &str = "#2c3e50";
 /// Светло-кремовый цвет незалитой детали
 const BLANK_FILL: &str = "#ffffff";
 
+/// Допуск попадания пальцем (логические px): мелкие детали (ушки овечки,
+/// пластины динозаврика, усики бабочки, бантики) меньше кончика пальца
+/// на смартфоне — хит-тест расширен на 6px во все стороны (финальное QA
+/// 22.12.2026). Отрисовка не меняется — расширяется только зона нажатия.
+const TOUCH_PAD: f64 = 6.0;
+
 // ---------- Геометрия деталей ----------
 
 /// Тип фигуры детали (хит-тест и отрисовка)
@@ -53,10 +59,13 @@ impl Part {
         Self { shape, color: None, filled_at: None }
     }
 
-    /// Хит-тест попадания точки в деталь
+    /// Хит-тест попадания точки в деталь (с допуском пальца TOUCH_PAD)
     fn hit(&self, x: f64, y: f64) -> bool {
         match self.shape {
-            Shape::Circle(cx, cy, r) => (x - cx).powi(2) + (y - cy).powi(2) <= r * r,
+            Shape::Circle(cx, cy, r) => {
+                let rr = r + TOUCH_PAD;
+                (x - cx).powi(2) + (y - cy).powi(2) <= rr * rr
+            }
             Shape::Ellipse(cx, cy, rx, ry, rot) => {
                 // Поворот точки в систему координат эллипса
                 let dx = x - cx;
@@ -65,11 +74,19 @@ impl Part {
                 let sin = (-rot).sin();
                 let lx = dx * cos - dy * sin;
                 let ly = dx * sin + dy * cos;
-                (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1.0
+                let rx2 = rx + TOUCH_PAD;
+                let ry2 = ry + TOUCH_PAD;
+                (lx * lx) / (rx2 * rx2) + (ly * ly) / (ry2 * ry2) <= 1.0
             }
-            Shape::Rect(rx, ry, w, h, _r) => x >= rx && x <= rx + w && y >= ry && y <= ry + h,
+            Shape::Rect(rx, ry, w, h, _r) => {
+                x >= rx - TOUCH_PAD && x <= rx + w + TOUCH_PAD
+                    && y >= ry - TOUCH_PAD && y <= ry + h + TOUCH_PAD
+            }
             Shape::Tri([p1, p2, p3]) => {
                 point_in_tri(x, y, p1, p2, p3)
+                    || dist_to_seg(x, y, p1, p2) <= TOUCH_PAD
+                    || dist_to_seg(x, y, p2, p3) <= TOUCH_PAD
+                    || dist_to_seg(x, y, p3, p1) <= TOUCH_PAD
             }
         }
     }
@@ -133,6 +150,22 @@ fn point_in_tri(x: f64, y: f64, a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> 
     let has_neg = (d1 < 0.0) || (d2 < 0.0) || (d3 < 0.0);
     let has_pos = (d1 > 0.0) || (d2 > 0.0) || (d3 > 0.0);
     !(has_neg && has_pos)
+}
+
+/// Расстояние от точки до отрезка (допуск хит-теста треугольников)
+fn dist_to_seg(px: f64, py: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        ((px - a.0) * dx + (py - a.1) * dy) / len2
+    } else {
+        0.0
+    };
+    let t = t.clamp(0.0, 1.0);
+    let cx = a.0 + t * dx;
+    let cy = a.1 + t * dy;
+    ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
 }
 
 fn sign(x: f64, y: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -631,8 +664,13 @@ impl ColoringApp {
             return;
         }
 
-        // Детали рисунка: заливка выбранным цветом (хит-тест по координатам)
-        for (i, part) in self.state.parts.iter().enumerate() {
+        // Детали рисунка: заливка выбранным цветом. Хит-тест — в обратном
+        // порядке отрисовки (сверху вниз): поздние детали рисуются ПОВЕРХ
+        // ранних, поэтому тап должен красить ту деталь, которая ВИДНА в этой
+        // точке. Прямой порядок красть бы тапы у верхних деталей: брюшко
+        // динозаврика, мордочка и бантик котёнка, ушки овечки и кружки на
+        // крыльях бабочки были полностью недостижимы (финальное QA 22.12.2026).
+        for (i, part) in self.state.parts.iter().enumerate().rev() {
             if part.hit(x, y) {
                 self.fill_part(i);
                 return;

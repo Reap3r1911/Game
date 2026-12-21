@@ -864,11 +864,16 @@ impl App {
 
     fn on_pointer_move(&mut self, x: f64, y: f64) {
         match &mut self.screen {
-            // Прокрутка меню перетаскиванием: порог 8px отделяет свайп от тапа
+            // Прокрутка меню перетаскиванием: порог 8px отделяет свайп от тапа.
+            // Учитываются ОБЕ оси: системный жест «назад» Android — горизонтальный
+            // свайп от края экрана (канвас на смартфоне занимает всю ширину):
+            // если считать только dy, такой свайп открывал бы карточку под
+            // пальцем (финальное QA 22.12.2026).
             Screen::Menu => {
-                if let Some((_, start_y, start_scroll, was_swipe, _)) = self.menu_drag.as_mut() {
+                if let Some((_, start_y, start_scroll, was_swipe, start_x)) = self.menu_drag.as_mut() {
                     let dy = y - *start_y;
-                    if dy.abs() > 8.0 {
+                    let dx = x - *start_x;
+                    if dy.abs() > 8.0 || dx.abs() > 8.0 {
                         *was_swipe = true;
                     }
                     if *was_swipe {
@@ -929,6 +934,22 @@ impl App {
             Screen::Coloring(app) => app.on_mouse_up(),
             Screen::Puzzles(app) => app.on_mouse_up(),
             Screen::Music(app) => app.on_mouse_up(),
+        }
+    }
+
+    /// pointercancel: система прервала жест (например, свайп «назад» Android
+    /// от края экрана или подтягивание системной панели). В меню — отменяем
+    /// прокрутку БЕЗ открытия карточки (клик не должен срабатывать на
+    /// отменённом жесте); в играх — завершаем перетаскивание как при
+    /// pointerup (все сценарии отпуска безопасны: стрелка доводится пружиной
+    /// до сетки, орган/предмет просто снимаются с удержания).
+    fn on_pointer_cancel(&mut self) {
+        if matches!(self.screen, Screen::Menu) {
+            if self.menu_drag.take().is_some() {
+                self.draw();
+            }
+        } else {
+            self.on_pointer_up();
         }
     }
 }
@@ -2168,13 +2189,19 @@ fn setup_mouse_events(canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
         .ok_or_else(|| JsValue::from_str("Нет окна"))?
         .document()
         .ok_or_else(|| JsValue::from_str("Нет документа"))?;
-    document.add_event_listener_with_callback("pointercancel", on_up.as_ref().unchecked_ref())?;
+    // pointercancel — отдельный обработчик: прерванный системой жест не
+    // должен открывать карточку меню (финальное QA 22.12.2026)
+    let on_cancel = Closure::wrap(Box::new(move |_e: PointerEvent| {
+        with_app(|app| app.on_pointer_cancel());
+    }) as Box<dyn FnMut(PointerEvent)>);
+    document.add_event_listener_with_callback("pointercancel", on_cancel.as_ref().unchecked_ref())?;
 
     on_down.forget();
     on_move.forget();
     on_up.forget();
     on_tts_retry.forget();
     on_wheel.forget();
+    on_cancel.forget();
     Ok(())
 }
 

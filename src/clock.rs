@@ -589,7 +589,6 @@ impl ClockApp {
         // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
         let ctx = self.ctx.clone();
         draw_help_button(&ctx);
-        draw_stop_button(&ctx, crate::app_settings().1);
         // Модальное окно подсказки — поверх всего
         if self.show_help {
             let help_text = match self.state.mode {

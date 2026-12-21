@@ -4,7 +4,6 @@
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, PointerEvent};
-use crate::common::point_in_rect;
 
 mod utils;
 mod common;
@@ -737,26 +736,6 @@ impl App {
         // игр (озвучка похвалы «серия из 5 шагов») читают его через
         // shared_score_total() — без APP.borrow() (иначе RefCell-панника)
         SCORE_SNAPSHOT.with(|c| c.set(self.score.total));
-        // Кнопка мгновенного стопа/переключения звука в App Bar
-        // (x=310..354, y=16..60) — ДО передачи клика в текущий экран:
-        // тишина наступает мгновенно (stop_speech + stop_sound), затем
-        // переключаем sound_enabled. При выключении подтверждение НЕ
-        // озвучиваем (иначе ребёнок услышит фразу после «выключения»).
-        {
-            let (sx, sy, sw, sh) = crate::common::stop_button_rect();
-            if point_in_rect(x, y, sx, sy, sw, sh) {
-                crate::common::stop_speech();
-                crate::common::stop_sound();
-                self.settings.sound_enabled = !self.settings.sound_enabled;
-                self.settings.save();
-                SETTINGS_SNAPSHOT.with(|c| c.set((self.settings.quiet_mode, self.settings.sound_enabled)));
-                if self.settings.sound_enabled {
-                    crate::common::speak("Звук включён", true);
-                }
-                self.draw();
-                return;
-            }
-        }
         let mut new_screen = None;
         let mut need_redraw = false;
         {
@@ -1233,9 +1212,6 @@ mod menu {
 
         // Бейдж общего счёта звёзд (справа вверху, как в играх)
         draw_score_badge(shared);
-
-        // Кнопка мгновенного стопа/переключения звука (x=310..354, y=16..60)
-        crate::common::draw_stop_button(&ctx, shared.settings.sound_enabled);
 
         // Кнопка сброса счёта (плашка подтверждения рисуется поверх карточек в конце)
         draw_reset_button(shared);

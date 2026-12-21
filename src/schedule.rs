@@ -477,7 +477,6 @@ impl ScheduleApp {
 
         // Кнопка подсказки «?» рядом с «🏠» (единый App Bar)
         draw_help_button(&ctx);
-        draw_stop_button(&ctx, crate::app_settings().1);
 
         // Модальное окно подсказки — поверх всех элементов экрана
         if self.show_help {

@@ -118,11 +118,19 @@ pub struct App {
     /// Настройки: тихий режим и озвучка (Блок A ROADMAP)
     pub settings: Settings,
     /// Вертикальная прокрутка списка карточек главного меню (px, 0..max_scroll).
-    /// Обновляется перетаскиванием пальцем/мышью (порог 8px) и колёсиком мыши.
+    /// Обновляется перетаскиванием пальцем/мышью 1:1 за пальцем (порог 10px,
+    /// hypot(dx, dy) > 10.0) и колёсиком мыши; после отпуска — инерция.
     pub menu_scroll_y: f64,
     /// Состояние жеста прокрутки меню: (нажато, стартовый Y указателя,
     /// scroll на момент нажатия, флаг «был свайп», стартовый X указателя)
     pub menu_drag: Option<(bool, f64, f64, bool, f64)>,
+    /// Скорость инерции прокрутки меню после отпуска пальца, px/сек.
+    /// Обновляется из pointermove; затухает в App::tick (momentum scroll).
+    pub menu_scroll_vel: f64,
+    /// Предыдущая позиция Y и время (мс) последнего pointermove меню —
+    /// для расчёта скорости инерции без скачков на iOS (ретрейсинг).
+    pub menu_last_move_y: f64,
+    pub menu_last_move_ms: f64,
 }
 
 impl App {
@@ -153,6 +161,9 @@ impl App {
             settings: Settings::load(),
             menu_scroll_y: 0.0,
             menu_drag: None,
+            menu_scroll_vel: 0.0,
+            menu_last_move_y: 0.0,
+            menu_last_move_ms: 0.0,
             clouds: vec![
                 Cloud { x: 90.0, y: 78.0, speed: 4.0, scale: 1.0 },
                 Cloud { x: 300.0, y: 118.0, speed: 6.0, scale: 0.75 },
@@ -175,6 +186,18 @@ impl App {
 
         // Пружина бейджа счёта (общая для всех экранов)
         self.score.spring.step(dt);
+
+        // Инерция прокрутки меню (momentum scroll): только в меню и только
+        // когда палец отпущен; скорость затухает экспоненциально, у границ
+        // (0 / max_scroll) гасится — как нативный список iOS.
+        if matches!(self.screen, Screen::Menu) && self.menu_drag.is_none() && self.menu_scroll_vel.abs() > 25.0 {
+            let new_scroll = (self.menu_scroll_y + self.menu_scroll_vel * dt).clamp(0.0, menu::max_scroll());
+            if new_scroll == 0.0 || new_scroll == menu::max_scroll() {
+                self.menu_scroll_vel = 0.0;
+            }
+            self.menu_scroll_y = new_scroll;
+            self.menu_scroll_vel *= (-3.0 * dt).exp();
+        }
 
         // Синхронизируем снимок настроек для модулей игр (озвучка/тихий режим)
         SETTINGS_SNAPSHOT.with(|c| c.set((self.settings.quiet_mode, self.settings.sound_enabled)));
@@ -721,9 +744,13 @@ impl App {
                 Screen::Menu => {
                     // Старт жеста прокрутки меню: запоминаем стартовые X/Y и
                     // текущую прокрутку. Клик НЕ выполняем на pointerdown —
-                    // ждём pointerup: тап (<8px) откроет игру, свайп только
-                    // прокрутит список (иначе drag по карточке открывал игру).
+                    // ждём pointerup: тап (<10px по hypot) откроет игру, свайп
+                    // только прокрутит список (иначе drag по карточке открывал
+                    // игру). Инерция сбрасывается — новый жест начинает с нуля.
                     self.menu_drag = Some((true, y, self.menu_scroll_y, false, x));
+                    self.menu_scroll_vel = 0.0;
+                    self.menu_last_move_y = y;
+                    self.menu_last_move_ms = js_sys::Date::now();
                 }
                 Screen::Clock(app) => {
                     app.on_mouse_down(x, y);
@@ -864,20 +891,33 @@ impl App {
 
     fn on_pointer_move(&mut self, x: f64, y: f64) {
         match &mut self.screen {
-            // Прокрутка меню перетаскиванием: порог 8px отделяет свайп от тапа.
-            // Учитываются ОБЕ оси: системный жест «назад» Android — горизонтальный
-            // свайп от края экрана (канвас на смартфоне занимает всю ширину):
-            // если считать только dy, такой свайп открывал бы карточку под
-            // пальцем (финальное QA 22.12.2026).
+            // Прокрутка меню перетаскиванием: порог 10.0 логических пикселей
+            // по hypot(dx, dy) отделяет свайп от тапа. Движение 1:1 за пальцем:
+            // scroll += prev_y - current_y (палец вверх dy<0 → список едет вверх,
+            // scroll растёт) — без инверсии и без скачков. Обе оси: системный
+            // жест «назад» Android — горизонтальный свайп от края экрана.
             Screen::Menu => {
-                if let Some((_, start_y, start_scroll, was_swipe, start_x)) = self.menu_drag.as_mut() {
-                    let dy = y - *start_y;
+                if let Some((_, start_y, _, was_swipe, start_x)) = self.menu_drag.as_mut() {
                     let dx = x - *start_x;
-                    if dy.abs() > 8.0 || dx.abs() > 8.0 {
+                    let dy = y - *start_y;
+                    if !*was_swipe && (dx * dx + dy * dy).sqrt() > 10.0 {
                         *was_swipe = true;
                     }
                     if *was_swipe {
-                        self.menu_scroll_y = (menu::max_scroll() + *start_scroll - dy).clamp(0.0, menu::max_scroll());
+                        let now_ms = js_sys::Date::now();
+                        let step = self.menu_last_move_y - y; // 1:1 за пальцем
+                        let dt_s = ((now_ms - self.menu_last_move_ms) / 1000.0).max(0.001);
+                        // Скорость инерции: сглаженный замер (не сырой последний
+                        // прыжок — на iOS retargeting даёт неравномерные интервалы)
+                        let instant_vel = step / dt_s;
+                        self.menu_scroll_vel = if self.menu_scroll_vel.abs() > 0.0 {
+                            0.65 * self.menu_scroll_vel + 0.35 * instant_vel
+                        } else {
+                            instant_vel
+                        };
+                        self.menu_last_move_y = y;
+                        self.menu_last_move_ms = now_ms;
+                        self.menu_scroll_y = (self.menu_scroll_y + step).clamp(0.0, menu::max_scroll());
                         self.draw();
                     }
                 }
@@ -906,11 +946,15 @@ impl App {
             Screen::Menu => {
                 if let Some((_, start_y, _, was_swipe, start_x)) = self.menu_drag.take() {
                     if was_swipe {
+                        // Скорость оставляем — App::tick докрутит список инерцией
                         self.draw();
-                    } else if let Some(s) = self.menu_click_at(start_x, start_y) {
-                        self.goto(s);
                     } else {
-                        self.draw();
+                        self.menu_scroll_vel = 0.0;
+                        if let Some(s) = self.menu_click_at(start_x, start_y) {
+                            self.goto(s);
+                        } else {
+                            self.draw();
+                        }
                     }
                 }
             }
@@ -946,6 +990,7 @@ impl App {
     fn on_pointer_cancel(&mut self) {
         if matches!(self.screen, Screen::Menu) {
             if self.menu_drag.take().is_some() {
+                self.menu_scroll_vel = 0.0;
                 self.draw();
             }
         } else {
@@ -2178,6 +2223,7 @@ fn setup_mouse_events(canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
         let dy = e.delta_y();
         with_app(|app| {
             if matches!(app.screen, Screen::Menu) {
+                app.menu_scroll_vel = 0.0; // инерция не нужна после колёсика
                 app.menu_scroll_y = (app.menu_scroll_y + dy).clamp(0.0, menu::max_scroll());
                 app.draw();
             }

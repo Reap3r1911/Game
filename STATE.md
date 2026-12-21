@@ -1,5 +1,13 @@
 # STATE — текущий прогресс проекта «Учимся играя»
 
+## 📌 СНАПШОТ 22.12.2026 (iOS Safari) — озвучка + прокрутка меню под iPhone
+
+**Фикс специально под iOS Safari, релиз `?v=1000703`, 0 ошибок/0 предупреждений, сервер :8000 проверен (200, canvas 420×810, CSS `touch-action:none/overscroll:none` подтверждены в браузере).**
+
+1. **Озвучка (`docs/index.html`)**: `speakWithSynth` — если `synth.speaking`: `cancel()` + `setTimeout(doSpeak, 50)`; иначе `speak` сразу. `unlockTts` (`touchend`/`click`, `{capture:true, passive:true}`): берёт `__pendingSpeakText`, сразу очищает в `""`, синхронно `synth.speak(u)` БЕЗ `cancel()`, если ничего не играет; если играет — `cancel()` + 50мс. Только `u.lang='ru-RU'`, `rate=0.95`, `volume=1.0`, без `u.voice`. `__appStopSpeak` инвалидирует отложенные timeout'ы через `__speakSeq++` и очищает pending.
+2. **Прокрутка меню**: `html, body` + `canvas`/`#clock-canvas` — `touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none;` (нет резинового эффекта iOS). Rust: исправлена формула скролла `(max_scroll + start_scroll - dy)` — мгновенно уводила к максимуму (дёрганье); теперь 1:1 `prev_y - current_y`, порог `hypot(dx, dy) > 10.0`, добавлена инерция `menu_scroll_vel` (сглаживание 0.65/0.35, затухание `exp(-3.0*dt)` в `App::tick`, гашение у границ).
+
+
 > Файл состояния для продолжения работы позже. Обновляйте после каждого этапа.
 
 ## 📌 СНАПШОТ 22.12.2026 (финальное QA перед релизом) — независимое ревью тач-цепочек и TTS-моста (после `585434b`)

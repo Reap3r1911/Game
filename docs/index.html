@@ -18,8 +18,10 @@
             height: 100vh;          /* фоллбэк для старых браузеров */
             height: 100dvh;         /* динамическая высота: учитывает панели iOS/Android */
             overflow: hidden;       /* никакого скролла и обрезки кнопок */
-            overscroll-behavior: none;
-            touch-action: manipulation; /* нет зума двойным тапом */
+            overscroll-behavior: none; /* iOS: нет «резинового» подтягивания страницы */
+            touch-action: none;     /* iOS Safari: свайп внутри canvas не скроллит страницу */
+            -webkit-user-select: none;
+            user-select: none;
         }
         body {
             background: #e8f4fd;
@@ -52,7 +54,17 @@
             background: #f0f8ff;
             cursor: pointer;
             touch-action: none;     /* перетаскивание стрелок пальцем без скролла/зума */
+            overscroll-behavior: none;
+            -webkit-user-select: none;
+            user-select: none;
             display: block;
+        }
+        /* Канвас игры: iOS Safari не должен тянуть всю страницу при свайпе меню */
+        #clock-canvas {
+            touch-action: none;
+            overscroll-behavior: none;
+            -webkit-user-select: none;
+            user-select: none;
         }
     </style>
 </head>
@@ -71,7 +83,7 @@
     <input id="puzzle-file-input" type="file" accept="image/*" style="display:none">
 
     <script type="module">
-        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000702';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=1000703';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -165,64 +177,56 @@
         // touchend/click). Финальное QA 22.12.2026.
         let __speakSeq = 0;
 
-        // Запуск фразы через системный синтезатор: только u.lang, без u.voice.
-        // Если очередь занята — cancel() + speak с задержкой 40мс: на мобильных
-        // Chrome/Safari синхронный cancel() прямо перед speak() глушит саму
-        // новую фразу (фикс 2aad825, восстановлен при финальном QA — при
-        // регрессе fdd8f9d задержка была потеряна).
+        // Сборка utterance: ТОЛЬКО u.lang — НЕ присваиваем u.voice!
+        // Явный выбор голоса из getVoices() молчит в мобильном Chrome/Android
+        // WebView и iOS Safari. rate/volume — спокойные, для детей с РАС.
+        function makeUtterance(text) {
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = 'ru-RU';
+            u.rate = 0.95;
+            u.volume = 1.0;
+            window.__ttsStarted = false;
+            u.onstart = function () {
+                window.__ttsStarted = true;
+                updateTtsStatus();
+            };
+            u.onend = function () {
+                window.__ttsStarted = false;
+                updateTtsStatus();
+            };
+            u.onerror = function (ev) {
+                window.__ttsLastError = String((ev && ev.error) ? ev.error : 'unknown');
+                updateTtsStatus();
+            };
+            window.__lastUtterance = u;
+            return u;
+        }
+
+        // Запуск фразы через системный синтезатор.
+        // iOS WebKit: cancel() прямо перед speak() в одном тике отменяет
+        // НОВУЮ фразу (известный баг Safari). Поэтому: если synth.speaking —
+        // cancel() и speak через setTimeout(..., 50); иначе speak сразу.
         function speakWithSynth(text) {
             const synth = window.speechSynthesis;
             if (!synth || !text) return;
             const seq = ++__speakSeq;
             const doSpeak = () => {
-                // Эту фразу уже заменила новая — не произносим устаревшую
-                if (seq !== __speakSeq) return;
+                if (seq !== __speakSeq) return; // фразу уже заменила новая
                 try { synth.resume(); } catch (e) {}
-                const u = new SpeechSynthesisUtterance(text);
-                // ВАЖНО: только u.lang — НЕ присваиваем u.voice! Явный выбор
-                // голоса из getVoices() молчит в мобильном Chrome/Android WebView
-                u.lang = 'ru-RU';
-                u.rate = 0.95;
-                u.volume = 1.0;
-                // Контроль запуска: onstart подтверждает, что фраза действительно зазвучала
-                window.__ttsStarted = false;
-                u.onstart = function () {
-                    window.__ttsStarted = true;
-                    updateTtsStatus();
-                };
-                u.onend = function () {
-                    window.__ttsStarted = false;
-                    updateTtsStatus();
-                };
-                u.onerror = function (ev) {
-                    // Точная причина блокировки/ошибки синтеза — в статус
-                    const code = (ev && ev.error) ? ev.error : 'unknown';
-                    window.__ttsLastError = String(code);
-                    updateTtsStatus();
-                };
-                // Удержание от сборщика мусора до начала воспроизведения
-                window.__lastUtterance = u;
                 try {
-                    synth.speak(u);
+                    synth.speak(makeUtterance(text));
                     window.__ttsLastError = null;
                 } catch (e) {
                     window.__ttsLastError = String(e && e.message ? e.message : e);
                 }
-                // Фраза реально в очереди/играет — повтор из touchend/click
-                // не нужен, иначе дубль (аудит 22.12.2026)
                 if (synth.speaking || synth.pending) {
-                    if (window.__pendingSpeakText === text) window.__pendingSpeakText = null;
+                    if (window.__pendingSpeakText === text) window.__pendingSpeakText = "";
                 }
                 updateTtsStatus();
             };
-            if (synth.speaking || synth.pending) {
-                // Очередь занята: отменяем старую фразу и произносим новую
-                // с задержкой 40мс. __pendingSpeakText НЕ сбрасываем — если
-                // speak из setTimeout окажется заблокирован, __ttsRetry на
-                // touchend/click синхронно перезапустит фразу (seq-страховка
-                // от двойного произнесения).
+            if (synth.speaking) {
                 try { synth.cancel(); } catch (e) {}
-                setTimeout(doSpeak, 40);
+                setTimeout(doSpeak, 50);
             } else {
                 doSpeak();
             }
@@ -230,15 +234,18 @@
 
         window.__appSpeak = function (text) {
             if (!text) return;
-            // Сохраняем текст: если системный speak() заблокирован (не в
-            // доверенном жесте), глобальный слушатель touchend/click
-            // запустит фразу синхронно из доверенного события. doSpeak сам
-            // снимает pending, когда фраза реально в очереди/играет.
+            // Сохраняем текст: speak() из pointerdown iOS не считает
+            // доверенным жестом — глобальный слушатель touchend/click
+            // (capture) запустит фразу синхронно из доверенного события.
             window.__pendingSpeakText = text;
             speakWithSynth(text);
         };
 
         window.__appStopSpeak = function () {
+            // Сбрасываем pending и инвалидируем отложенные setTimeout-сpeak,
+            // чтобы фраза не зазвучала после выхода в меню/закрытия «?»
+            __speakSeq++;
+            window.__pendingSpeakText = "";
             if (window.speechSynthesis) {
                 try { window.speechSynthesis.cancel(); } catch (e) {}
             }
@@ -253,15 +260,30 @@
         function unlockTts() {
             const synth = window.speechSynthesis;
             if (!synth) return;
-            // Отложенная фраза из заблокированного pointerdown — запускаем
-            // СИНХРОННО прямо здесь, из доверенного события: сама фраза
-            // служит разблокировкой движка. Тихая пустая реплика больше не
-            // нужна перед ней — она замусоривала очередь и толкала фразу
-            // в отложенный путь (финальное QA 22.12.2026).
+            // Отложенная фраза: берём её и СРАЗУ очищаем pending, чтобы
+            // повторный touchend/click не продублировал её.
             if (window.__pendingSpeakText) {
                 const text = window.__pendingSpeakText;
-                window.__pendingSpeakText = null;
-                speakWithSynth(text);
+                window.__pendingSpeakText = "";
+                const seq = ++__speakSeq;
+                if (!synth.speaking && !synth.pending) {
+                    // Синхронный speak() прямо из доверенного touchend/click,
+                    // БЕЗ cancel() — iOS Safari гарантированно разрешает
+                    // воспроизведение в этом жесте.
+                    try { synth.resume(); } catch (e) {}
+                    try { synth.speak(makeUtterance(text)); window.__ttsLastError = null; }
+                    catch (e) { window.__ttsLastError = String(e && e.message ? e.message : e); }
+                    updateTtsStatus();
+                } else {
+                    // Что-то играет: cancel() + speak через 50мс (тот же
+                    // Safari-баг: cancel и speak в одном тике глушат новую фразу)
+                    try { synth.cancel(); } catch (e) {}
+                    setTimeout(function () {
+                        if (seq !== __speakSeq) return;
+                        try { synth.resume(); } catch (e) {}
+                        try { synth.speak(makeUtterance(text)); } catch (e) {}
+                    }, 50);
+                }
                 return;
             }
             // Разблокировка синтеза речи доверенным жестом: touchend/click

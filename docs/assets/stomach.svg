@@ -1,0 +1,20 @@
+<svg id="emoji" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">
+  <g id="color">
+    <!-- Пищевод (входная трубочка) -->
+    <path fill="#FF7043" stroke="none" d="M28,8 h10 v14 h-10 z"/>
+    <!-- Мешочок желудка: форма буквы J / фасолины -->
+    <path fill="#FF8A65" stroke="none" d="M33,20 C20,24 12,34 14,46 C16,58 28,64 40,62 C52,60 60,52 58,42 C56,34 48,30 42,32 C38,33 36,30 36,26 L36,20 Z"/>
+    <!-- Выход (привратник) -->
+    <path fill="#FF7043" stroke="none" d="M52,56 l8,6 -4,6 -10,-6 z"/>
+  </g>
+  <g id="line">
+    <!-- Контур мешочка -->
+    <path fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M33,20 C20,24 12,34 14,46 C16,58 28,64 40,62 C52,60 60,52 58,42 C56,34 48,30 42,32 C38,33 36,30 36,26 L36,20"/>
+    <!-- Контур пищевода -->
+    <path fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" d="M28,8 h10 v12"/>
+    <!-- Контур выхода -->
+    <path fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M52,56 l8,6 -4,6 -10,-6"/>
+    <!-- Складка внутри (объём) -->
+    <path fill="none" stroke="#D84315" stroke-width="2" stroke-linecap="round" d="M24,38 C28,44 36,46 44,44"/>
+  </g>
+</svg>

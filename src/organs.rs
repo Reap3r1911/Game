@@ -40,12 +40,12 @@ enum IconKind {
 }
 
 const ORGANS: [Organ; 6] = [
-    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 230.0, r: 20.0, color: "#f8bbd0" },
-    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 218.0, cy: 330.0, r: 18.0, color: "#ef9a9a" },
-    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 326.0, r: 42.0, color: "#b3e5fc" },
-    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 188.0, cy: 368.0, r: 22.0, color: "#ce93d8" },
-    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 230.0, cy: 370.0, r: 22.0, color: "#ffcc80" },
-    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 408.0, r: 20.0, color: "#a5d6a7" },
+    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 236.0, r: 22.0, color: "#f8bbd0" },
+    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 220.0, cy: 374.0, r: 22.0, color: "#ef9a9a" },
+    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 368.0, r: 48.0, color: "#b3e5fc" },
+    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 184.0, cy: 422.0, r: 26.0, color: "#ce93d8" },
+    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 236.0, cy: 424.0, r: 26.0, color: "#ffcc80" },
+    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 472.0, r: 24.0, color: "#a5d6a7" },
 ];
 
 /// Режим внутри раздела
@@ -278,18 +278,18 @@ impl OrgansApp {
     fn draw_silhouette(&mut self, assets: &Assets) {
         let ctx = self.ctx.clone();
         // Мультяшный персонаж (docs/assets/body.svg, viewBox 240×380):
-        // рисуем чуть компактнее по высоте — x=95.0, y=204.0, 230×330.
-        // Макушка не наезжает на текст «Перетащи на место» (y=195),
-        // ноги заканчиваются на y=534 — нижняя панель карточек не обрезается.
+        // рисуем крупно и пропорционально по центру — x=75.0, y=198.0, 270×445.
+        // Макушка ниже текста «Перетащи на место» (y=195), ноги заканчиваются
+        // выше компактной нижней панели карточек (y=676).
         match assets.get("body") {
             Some(img) => {
-                let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(img, 95.0, 204.0, 230.0, 330.0);
+                let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(img, 75.0, 198.0, 270.0, 445.0);
             }
             None => {
                 // Заглушка пока SVG грузится: мягкий персиковый овал-туловище
                 ctx.set_fill_style_str("#fdd7be");
                 ctx.begin_path();
-                let _ = ctx.arc(210.0, 236.0, 40.0, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(210.0, 250.0, 45.0, 0.0, std::f64::consts::PI * 2.0);
                 ctx.fill();
                 ctx.set_stroke_style_str("#e5b598");
                 ctx.set_line_width(2.5);
@@ -350,17 +350,17 @@ impl OrgansApp {
                 ctx.save();
                 ctx.set_global_alpha(0.92);
                 if organ.icon == IconKind::Kidneys {
-                    // Две почки на пояснице (±22), правая зеркальная
-                    self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 22.0, organ.cy, 28.0, false);
-                    self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 22.0, organ.cy, 28.0, true);
+                    // Две почки на пояснице (±26), правая зеркальная
+                    self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 26.0, organ.cy, 34.0, false);
+                    self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 26.0, organ.cy, 34.0, true);
                 } else {
                     let size = match organ.icon {
-                        IconKind::Brain => 34.0,
-                        IconKind::Heart => 32.0,
-                        IconKind::Lungs => 84.0,
-                        IconKind::Liver => 46.0,
-                        IconKind::Stomach => 44.0,
-                        IconKind::Kidneys => 28.0,
+                        IconKind::Brain => 40.0,
+                        IconKind::Heart => 40.0,
+                        IconKind::Lungs => 104.0,
+                        IconKind::Liver => 56.0,
+                        IconKind::Stomach => 54.0,
+                        IconKind::Kidneys => 34.0,
                     };
                     self.draw_organ_icon(assets, organ.icon, organ.cx, organ.cy, size, false);
                 }
@@ -510,31 +510,30 @@ impl OrgansApp {
             let _ = ctx.translate(cx, cy);
             let _ = ctx.scale(scale, scale);
             ctx.begin_path();
-            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0);
+            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 12.0);
             ctx.set_fill_style_str(if press > 0.3 || self.selected_card == Some(i) { "#fff9c4" } else { "#ffffff" });
             ctx.fill();
             let is_hint = self.state.hint_active && i == self.state.correct_idx;
             if is_hint || self.selected_card == Some(i) {
                 ctx.set_stroke_style_str("#66bb6a");
-                ctx.set_line_width(4.0);
+                ctx.set_line_width(3.5);
             } else {
                 ctx.set_stroke_style_str("#90a4ae");
                 ctx.set_line_width(2.0);
             }
             ctx.stroke();
-            // SVG-иконка органа + название под ней
+            // Компактная горизонтальная плашка: иконка слева + название справа
             let organ = &ORGANS[self.state.card_idxs[i]];
             if organ.icon == IconKind::Kidneys {
                 // На карточке — пара почек рядом (левая и зеркальная правая)
-                self.draw_organ_icon(assets, IconKind::Kidneys, -14.0, -8.0, 34.0, false);
-                self.draw_organ_icon(assets, IconKind::Kidneys, 14.0, -8.0, 34.0, true);
+                self.draw_organ_icon(assets, IconKind::Kidneys, -bw / 2.0 + 20.0, 0.0, 26.0, false);
+                self.draw_organ_icon(assets, IconKind::Kidneys, -bw / 2.0 + 38.0, 0.0, 26.0, true);
             } else {
-                self.draw_organ_icon(assets, organ.icon, 0.0, -8.0, 42.0, false);
+                self.draw_organ_icon(assets, organ.icon, -bw / 2.0 + 29.0, 0.0, 30.0, false);
             }
             ctx.set_fill_style_str("#37474f");
             ctx.set_font("bold 13px Arial");
-            let tw = text_width(&ctx, organ.name);
-            let _ = ctx.fill_text(organ.name, -tw / 2.0, bh / 2.0 - 8.0);
+            let _ = ctx.fill_text(organ.name, -bw / 2.0 + 52.0, 5.0);
             ctx.restore();
         }
 
@@ -600,19 +599,19 @@ impl OrgansApp {
                 ctx.restore();
             }
             if organ.icon == IconKind::Kidneys {
-                // Почки: две отдельные иконки kidney.svg на пояснице (±22),
+                // Почки: две отдельные иконки kidney.svg на пояснице (±26),
                 // правая — зеркально отражённая (scale(-1, 1))
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 22.0, organ.cy, 28.0, false);
-                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 22.0, organ.cy, 28.0, true);
+                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx - 26.0, organ.cy, 34.0, false);
+                self.draw_organ_icon(assets, IconKind::Kidneys, organ.cx + 26.0, organ.cy, 34.0, true);
             } else {
                 // Чистая SVG-иконка прямо на теле (без серых овальных подложек)
                 let size = match organ.icon {
-                    IconKind::Brain => 34.0,
-                    IconKind::Heart => 32.0,
-                    IconKind::Lungs => 84.0,
-                    IconKind::Liver => 46.0,
-                    IconKind::Stomach => 44.0,
-                    IconKind::Kidneys => 28.0,
+                    IconKind::Brain => 40.0,
+                    IconKind::Heart => 40.0,
+                    IconKind::Lungs => 104.0,
+                    IconKind::Liver => 56.0,
+                    IconKind::Stomach => 54.0,
+                    IconKind::Kidneys => 34.0,
                 };
                 self.draw_organ_icon(assets, organ.icon, organ.cx, organ.cy, size, false);
             }
@@ -632,46 +631,46 @@ impl OrgansApp {
             None => {
                 // Пустое состояние: приглашение нажать на орган
                 ctx.set_fill_style_str("#78909c");
-                ctx.set_font("bold 16px Arial");
+                ctx.set_font("bold 15px Arial");
                 let t1 = "Нажми на любой орган на человечке,";
                 let t2 = "и узнаешь, зачем он нужен!";
                 let tw1 = text_width(&ctx, t1);
                 let tw2 = text_width(&ctx, t2);
-                let _ = ctx.fill_text(t1, px + (pw - tw1) / 2.0, py + ph / 2.0 - 6.0);
-                let _ = ctx.fill_text(t2, px + (pw - tw2) / 2.0, py + ph / 2.0 + 20.0);
+                let _ = ctx.fill_text(t1, px + (pw - tw1) / 2.0, py + ph / 2.0 - 4.0);
+                let _ = ctx.fill_text(t2, px + (pw - tw2) / 2.0, py + ph / 2.0 + 18.0);
             }
             Some(idx) => {
                 let organ = &ORGANS[idx];
-                // Крупная SVG-иконка слева
+                // Компактная SVG-иконка слева
                 ctx.save();
-                let _ = ctx.translate(px + 52.0, py + ph / 2.0);
-                self.draw_organ_icon(assets, organ.icon, 0.0, 0.0, 64.0, false);
+                let _ = ctx.translate(px + 40.0, py + ph / 2.0);
+                self.draw_organ_icon(assets, organ.icon, 0.0, 0.0, 52.0, false);
                 ctx.restore();
                 // Название
                 ctx.set_fill_style_str("#37474f");
-                ctx.set_font("bold 20px Arial");
-                let _ = ctx.fill_text(organ.name, px + 105.0, py + 34.0);
+                ctx.set_font("bold 18px Arial");
+                let _ = ctx.fill_text(organ.name, px + 78.0, py + 26.0);
                 // Объяснение простыми словами (с переносом на две строки)
                 ctx.set_fill_style_str("#1b5e20");
-                ctx.set_font("bold 14px Arial");
+                ctx.set_font("bold 13px Arial");
                 let func = organ.func;
                 // Делим описание пополам по словам для аккуратного переноса
                 let words: Vec<&str> = func.split(' ').collect();
-                if text_width(&ctx, func) > pw - 120.0 {
+                if text_width(&ctx, func) > pw - 95.0 {
                     // Ищем точку переноса примерно посередине
                     let mut split = words.len() / 2;
                     for i in 1..words.len() {
-                        if text_width(&ctx, &words[..i].join(" ")) > (pw - 130.0) / 2.0 {
+                        if text_width(&ctx, &words[..i].join(" ")) > (pw - 100.0) / 2.0 {
                             split = i;
                             break;
                         }
                     }
                     let line1 = words[..split].join(" ");
                     let line2 = words[split..].join(" ");
-                    let _ = ctx.fill_text(&line1, px + 105.0, py + 62.0);
-                    let _ = ctx.fill_text(&line2, px + 105.0, py + 84.0);
+                    let _ = ctx.fill_text(&line1, px + 78.0, py + 48.0);
+                    let _ = ctx.fill_text(&line2, px + 78.0, py + 66.0);
                 } else {
-                    let _ = ctx.fill_text(func, px + 105.0, py + 66.0);
+                    let _ = ctx.fill_text(func, px + 78.0, py + 52.0);
                 }
             }
         }
@@ -854,22 +853,24 @@ fn menu_button_rect() -> (f64, f64, f64, f64) {
     (8.0, 12.0, 76.0, 42.0)
 }
 
-/// Зелёная панель с карточками органов внизу (режим «Где находится?»)
+/// Зелёная панель с карточками органов внизу (режим «Где находится?»).
+/// Компактная: высота вдвое меньше — аккуратные горизонтальные плашки.
 fn cards_panel_rect() -> (f64, f64, f64, f64) {
-    (14.0, 610.0, 392.0, 120.0)
+    (14.0, 676.0, 392.0, 68.0)
 }
 
-/// Прямоугольник карточки органа i на панели
+/// Прямоугольник карточки органа i на панели (компактная горизонтальная плашка:
+/// иконка слева + название справа)
 fn card_rect(i: usize) -> (f64, f64, f64, f64) {
-    let bw = 116.0;
-    let bh = 96.0;
+    let bw = 118.0;
+    let bh = 52.0;
     let gap = 18.0;
     let total = bw * 3.0 + gap * 2.0;
     let start_x = (CANVAS_W - total) / 2.0;
-    (start_x + i as f64 * (bw + gap), 622.0, bw, bh)
+    (start_x + i as f64 * (bw + gap), 684.0, bw, bh)
 }
 
-/// Плашка с описанием органа в режиме «Зачем нужен?»
+/// Плашка с описанием органа в режиме «Зачем нужен?» (компактная аккуратная)
 fn info_panel_rect() -> (f64, f64, f64, f64) {
-    (18.0, 610.0, 384.0, 110.0)
+    (18.0, 666.0, 384.0, 78.0)
 }

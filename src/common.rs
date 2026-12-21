@@ -193,6 +193,57 @@ pub struct Cloud {
     pub scale: f64,
 }
 
+// ---------- Живая сменяемая погода на фоне ----------
+/// Спокойные состояния неба для детей с РАС: без резких вспышек и звуков.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Weather {
+    /// Солнечно: тёплое солнце с ореолом и лучиками + 3–4 пушистых облака
+    Sunny,
+    /// Облачно: солнце прячется, 5–6 объёмных облаков разного размера
+    Cloudy,
+    /// Тихий дождик: серо-голубые облака + спокойные полупрозрачные капли
+    Rainy,
+}
+
+/// Состояние живой погоды: плавная смена каждые ~25 секунд с мягким переходом
+pub struct WeatherState {
+    pub current: Weather,
+    /// Прогресс перехода к следующему состоянию (0.0..1.0)
+    pub transition: f64,
+    /// Время до следующей смены погоды (секунды)
+    pub timer: f64,
+}
+
+impl WeatherState {
+    pub fn new() -> Self {
+        Self { current: Weather::Sunny, transition: 1.0, timer: 25.0 }
+    }
+
+    /// Плавный переход к следующему состоянию (цикл: Солнечно -> Облачно -> Дождик)
+    pub fn next(&mut self) {
+        self.current = match self.current {
+            Weather::Sunny => Weather::Cloudy,
+            Weather::Cloudy => Weather::Rainy,
+            Weather::Rainy => Weather::Sunny,
+        };
+        self.transition = 0.0;
+        self.timer = 25.0;
+    }
+
+    /// Тик: обновляет таймер и плавный переход (мягко, без резких изменений)
+    pub fn tick(&mut self, dt: f64) {
+        if self.transition < 1.0 {
+            // Переход длится ~3 секунды — очень плавно
+            self.transition = (self.transition + dt / 3.0).min(1.0);
+        } else {
+            self.timer -= dt;
+            if self.timer <= 0.0 {
+                self.next();
+            }
+        }
+    }
+}
+
 // ---------- Простой ГПСЧ (без зависимостей) ----------
 pub struct Rng(pub u32);
 

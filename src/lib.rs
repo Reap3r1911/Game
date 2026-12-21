@@ -60,13 +60,14 @@ impl Score {
     }
 }
 
-/// Общий контекст, который игры получают от App (ctx, ассеты, облака, счёт)
+/// Общий контекст, который игры получают от App (ctx, ассеты, облака, счёт, погода)
 pub struct SharedRef<'a> {
     pub ctx: &'a mut CanvasRenderingContext2d,
     pub assets: &'a mut Assets,
     pub clouds: &'a mut Vec<Cloud>,
     pub score: &'a mut Score,
     pub reset_confirm: &'a mut bool,
+    pub weather: &'a mut crate::common::WeatherState,
 }
 
 /// Верхний уровень приложения: экран + общие ресурсы (ассеты, облака, счёт)
@@ -82,6 +83,8 @@ pub struct App {
     pub clouds: Vec<Cloud>,
     /// Запрошено ли подтверждение сброса счёта (меню)
     pub reset_confirm: bool,
+    /// Живая сменяемая погода на фоне (Солнечно -> Облачно -> Тихий дождик)
+    pub weather: crate::common::WeatherState,
 }
 
 impl App {
@@ -108,6 +111,7 @@ impl App {
             last_frame_ms: js_sys::Date::now(),
             score: Score { total: Score::load(), spring: Spring::new(1.0) },
             reset_confirm: false,
+            weather: crate::common::WeatherState::new(),
             clouds: vec![
                 Cloud { x: 60.0, y: 150.0, speed: 8.0, scale: 1.0 },
                 Cloud { x: 260.0, y: 95.0, speed: 5.0, scale: 0.7 },
@@ -131,6 +135,9 @@ impl App {
 
         // Пружина бейджа счёта (общая для всех экранов)
         self.score.spring.step(dt);
+
+        // Живая погода: плавная смена состояний каждые ~25 секунд
+        self.weather.tick(dt);
 
         // Облака плывут на всех экранах
         for cloud in self.clouds.iter_mut() {
@@ -208,6 +215,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Clock(app) => clock_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -215,6 +223,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Train(app) => train_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -222,6 +231,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Colors(app) => colors_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -229,6 +239,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Organs(app) => organs_tick(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -236,6 +247,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
             }
         }
@@ -262,6 +274,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Clock(app) => clock_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -269,6 +282,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Train(app) => train_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -276,6 +290,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Colors(app) => colors_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -283,6 +298,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
                 Screen::Organs(app) => organs_draw(app, &mut SharedRef {
                     ctx: &mut *ctx_ptr,
@@ -290,6 +306,7 @@ impl App {
                     clouds: &mut *clouds_ptr,
                     score: &mut *score_ptr,
                     reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                 }),
             }
         }
@@ -313,6 +330,7 @@ impl App {
                             clouds: &mut *clouds_ptr,
                             score: &mut *score_ptr,
                             reset_confirm: &mut self.reset_confirm,
+                    weather: &mut self.weather,
                         }, x, y);
                     }
                     need_redraw = true; // сразу показать подтверждение сброса / новый экран
@@ -488,23 +506,8 @@ mod menu {
         ctx.set_fill_style_str("#a5d6a7");
         ctx.fill_rect(0.0, 620.0, CANVAS_W, CANVAS_H - 620.0);
 
-        // Облака
-        for cloud in shared.clouds.iter() {
-            let s = cloud.scale;
-            let circles: [(f64, f64, f64); 5] = [
-                (-24.0 * s, 4.0 * s, 16.0 * s),
-                (0.0 * s, -6.0 * s, 22.0 * s),
-                (22.0 * s, 2.0 * s, 17.0 * s),
-                (-8.0 * s, 8.0 * s, 14.0 * s),
-                (10.0 * s, 9.0 * s, 13.0 * s),
-            ];
-            ctx.set_fill_style_str("rgba(255,255,255,0.85)");
-            for (dx, dy, r) in circles.iter() {
-                ctx.begin_path();
-                let _ = ctx.arc(cloud.x + dx, cloud.y + dy, *r, 0.0, std::f64::consts::PI * 2.0);
-                ctx.fill();
-            }
-        }
+        // Живая погода + облака (общая отрисовка неба для всех разделов)
+        draw_clouds(shared);
 
         // Заголовок (ниже панели со звёздами и кнопкой сброса, чтобы не наезжал)
         ctx.set_fill_style_str("#37474f");
@@ -645,9 +648,85 @@ mod menu {
         let _ = ctx.fill_text(subtitle, x + 92.0, y + h / 2.0 + 18.0);
     }
 
-    /// Облака (общие): рисуются на всех экранах
+    /// Живая погода (общая): солнце/облака/дождик с плавной сменой состояний.
+    /// Вызывается из draw_clouds и menu::draw — живое небо работает во всех
+    /// разделах игры (кроме ночного режима в «Покрутить», где небо своё).
+    fn draw_weather(shared: &mut SharedRef) {
+        let ctx = shared.ctx.clone();
+        let w = &shared.weather;
+        let t = w.transition; // 0.0..1.0 — плавность перехода
+        let now = js_sys::Date::now() / 1000.0;
+
+        match w.current {
+            crate::common::Weather::Sunny => {
+                // Тёплое мягкое солнце в правом верхнем углу с полупрозрачным ореолом
+                // и плавно вращающимися лучиками
+                let sun_x = 350.0;
+                let sun_y = 90.0;
+                let sun_r = 26.0;
+                // Ореол (мягкое свечение)
+                ctx.save();
+                ctx.set_global_alpha(0.25 * t);
+                ctx.begin_path();
+                let _ = ctx.arc(sun_x, sun_y, sun_r + 18.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str("#fdd835");
+                ctx.fill();
+                ctx.restore();
+                // Лучики (плавно вращаются)
+                ctx.save();
+                ctx.set_global_alpha(0.7 * t);
+                ctx.set_stroke_style_str("#fdd835");
+                ctx.set_line_width(3.0);
+                ctx.set_line_cap("round".into());
+                let rot = now * 0.15;
+                for i in 0..8 {
+                    let a = rot + i as f64 * std::f64::consts::PI / 4.0;
+                    ctx.begin_path();
+                    ctx.move_to(sun_x + a.cos() * (sun_r + 6.0), sun_y + a.sin() * (sun_r + 6.0));
+                    ctx.line_to(sun_x + a.cos() * (sun_r + 14.0), sun_y + a.sin() * (sun_r + 14.0));
+                    ctx.stroke();
+                }
+                ctx.restore();
+                // Само солнце
+                ctx.save();
+                ctx.set_global_alpha(t);
+                ctx.begin_path();
+                let _ = ctx.arc(sun_x, sun_y, sun_r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str("#fdd835");
+                ctx.fill();
+                ctx.restore();
+            }
+            crate::common::Weather::Cloudy => {
+                // Солнце мягко прячется — просто не рисуем (облака рисуются ниже)
+            }
+            crate::common::Weather::Rainy => {
+                // Тихий дождик: спокойные полупрозрачные капли падают на траву
+                ctx.save();
+                ctx.set_global_alpha(0.5 * t);
+                ctx.set_stroke_style_str("rgba(100, 181, 246, 0.5)");
+                ctx.set_line_width(2.0);
+                ctx.set_line_cap("round".into());
+                // Капли: детерминированные позиции + плавное падение по времени
+                for i in 0..14 {
+                    let seed_x = 30.0 + (i as f64 * 67.0) % 360.0;
+                    let phase = (now * 0.5 + i as f64 * 0.37) % 1.0;
+                    let drop_y = 120.0 + phase * 480.0;
+                    // Тонкий наклонный штрих
+                    ctx.begin_path();
+                    ctx.move_to(seed_x, drop_y);
+                    ctx.line_to(seed_x - 3.0, drop_y + 12.0);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+    }
+
+    /// Облака (общие): рисуются на всех экранах вместе с живой погодой
     pub fn draw_clouds(shared: &mut SharedRef) {
         let ctx = shared.ctx.clone();
+        // Живая погода (солнце/дождик) рисуется под облаками
+        draw_weather(shared);
         for cloud in shared.clouds.iter() {
             let s = cloud.scale;
             let circles: [(f64, f64, f64); 5] = [
@@ -657,7 +736,13 @@ mod menu {
                 (-8.0 * s, 8.0 * s, 14.0 * s),
                 (10.0 * s, 9.0 * s, 13.0 * s),
             ];
-            ctx.set_fill_style_str("rgba(255,255,255,0.85)");
+            // В дождик облака мягко серо-голубые (#cfd8dc), иначе белые
+            let fill = if shared.weather.current == crate::common::Weather::Rainy {
+                "rgba(207, 216, 220, 0.9)"
+            } else {
+                "rgba(255,255,255,0.85)"
+            };
+            ctx.set_fill_style_str(fill);
             for (dx, dy, r) in circles.iter() {
                 ctx.begin_path();
                 let _ = ctx.arc(cloud.x + dx, cloud.y + dy, *r, 0.0, std::f64::consts::PI * 2.0);

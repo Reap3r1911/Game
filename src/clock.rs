@@ -378,22 +378,16 @@ impl ClockApp {
         crate::menu::draw_score_badge(shared);
     }
 
-    /// Кнопка «🏠 Меню» в левом верхнем углу
+    /// Кнопка «🏠» в левом верхнем углу — единый App Bar (тактильная, без серой рамки)
     fn draw_menu_button(&mut self) {
         let ctx = self.ctx.clone();
         let (bx, by, bw, bh) = menu_button_rect();
-        ctx.begin_path();
-        round_rect(&ctx, bx, by, bw, bh, 10.0);
-        ctx.set_fill_style_str("#eceff1");
-        ctx.fill();
-        ctx.set_stroke_style_str("#90a4ae");
-        ctx.set_line_width(2.0);
-        ctx.stroke();
+        draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#ffffff", "#cfd8dc");
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 13px Arial");
-        let label = "🏠 Меню";
+        ctx.set_font("bold 20px Arial");
+        let label = "🏠";
         let tw = text_width(&ctx, label);
-        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
     }
 
     /// Облака рисуются общим App (см. lib.rs) — в clock не дублируем
@@ -423,27 +417,18 @@ impl ClockApp {
     }
 
     fn draw_top_buttons(&mut self) {
-        let labels = [
-            ("Время", Mode::SetTime),
-            ("Час?", Mode::WhatHour),
-            ("Крутить", Mode::Sandbox),
-            ("Учебник", Mode::Tutorial),
-        ];
-        for (i, (label, mode)) in labels.iter().enumerate() {
+        // Единый сегментированный переключатель режимов (подложка-капсула +
+        // активная вкладка #1976d2 с белым текстом)
+        let labels = ["Время", "Час?", "Крутить", "Учебник"];
+        let active = match self.state.mode {
+            Mode::SetTime => 0,
+            Mode::WhatHour => 1,
+            Mode::Sandbox => 2,
+            Mode::Tutorial => 3,
+        };
+        {
             let ctx = self.ctx.clone();
-            let (bx, by, bw, bh) = button_rect(i);
-            let active = self.state.mode == *mode;
-            ctx.begin_path();
-            round_rect(&ctx, bx, by, bw, bh, 10.0);
-            ctx.set_fill_style_str(if active { "#1565c0" } else { "#eceff1" });
-            ctx.fill();
-            ctx.set_stroke_style_str("#90a4ae");
-            ctx.set_line_width(2.0);
-            ctx.stroke();
-            ctx.set_fill_style_str(if active { "#ffffff" } else { "#37474f" });
-            ctx.set_font("bold 12px Arial");
-            let tw = text_width(&ctx, label);
-            let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 4.0);
+            draw_segmented_control(&ctx, &labels, active);
         }
 
         // Кнопка-переключатель подсказки минут «Минуты: Вкл/Выкл» (слева над башней)
@@ -451,13 +436,9 @@ impl ClockApp {
             let ctx = self.ctx.clone();
             let (bx, by, bw, bh) = minute_toggle_rect();
             let on = self.state.minute_hints;
-            ctx.begin_path();
-            round_rect(&ctx, bx, by, bw, bh, 10.0);
-            ctx.set_fill_style_str(if on { "#455a64" } else { "#eceff1" });
-            ctx.fill();
-            ctx.set_stroke_style_str("#90a4ae");
-            ctx.set_line_width(2.0);
-            ctx.stroke();
+            draw_tactile_card(&ctx, bx, by, bw, bh, 10.0,
+                if on { "#455a64" } else { "#ffffff" },
+                if on { "#263238" } else { "#cfd8dc" });
             ctx.set_fill_style_str(if on { "#ffffff" } else { "#37474f" });
             ctx.set_font("bold 13px Arial");
             let label = if on { "Минуты: Вкл" } else { "Минуты: Выкл" };
@@ -470,13 +451,7 @@ impl ClockApp {
         if self.state.mode == Mode::SetTime {
             let ctx = self.ctx.clone();
             let (bx, by, bw, bh) = difficulty_rect();
-            ctx.begin_path();
-            round_rect(&ctx, bx, by, bw, bh, 10.0);
-            ctx.set_fill_style_str("#e8f5e9");
-            ctx.fill();
-            ctx.set_stroke_style_str("#66bb6a");
-            ctx.set_line_width(2.0);
-            ctx.stroke();
+            draw_tactile_card(&ctx, bx, by, bw, bh, 10.0, "#e8f5e9", "#a5d6a7");
             ctx.set_fill_style_str("#1b5e20");
             ctx.set_font("bold 13px Arial");
             let label = format!("Время: {}", self.state.difficulty.label());
@@ -1470,9 +1445,9 @@ impl ClockApp {
             return;
         }
 
-        // 1. Кнопки режимов?
+        // 1. Кнопки режимов? (единый сегментированный контрол)
         for i in 0..4 {
-            let (bx, by, bw, bh) = button_rect(i);
+            let (bx, by, bw, bh) = segmented_rect(i, 4);
             if point_in_rect(x, y, bx, by, bw, bh) {
                 let new_mode = match i {
                     0 => Mode::SetTime,
@@ -1866,6 +1841,9 @@ impl ClockApp {
 
 // ---------- Геометрия кнопок ----------
 
+/// Легаси-геометрия старых отдельных кнопок режимов (заменена единым
+/// сегментированным контролом segmented_rect в common.rs)
+#[allow(dead_code)]
 fn button_rect(i: usize) -> (f64, f64, f64, f64) {
     match i {
         0 => (88.0, 12.0, 76.0, 42.0),
@@ -1876,5 +1854,6 @@ fn button_rect(i: usize) -> (f64, f64, f64, f64) {
 }
 
 fn menu_button_rect() -> (f64, f64, f64, f64) {
-    (8.0, 12.0, 76.0, 42.0)
+    // Единый App Bar: тактильная кнопка «🏠» слева на линии y=16..60
+    (16.0, 16.0, 48.0, 44.0)
 }

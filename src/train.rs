@@ -54,6 +54,9 @@ pub struct TrainApp {
     cur_b: u8,
     /// Предыдущий пример (режим, A, B) — чтобы не повторять подряд
     last_example: Option<(TrainMode, u8, u8)>,
+    /// Предыдущий ответ (a+b или a-b) — чтобы одно и то же число не выпадало
+    /// подряд 2+ раза (например, 2+3=5, затем 1+4=5)
+    last_answer: Option<u8>,
     /// Угол вращения колёс (накопленный, крутится при отъезде)
     wheel_angle: f64,
     /// Частицы пара из трубы
@@ -86,22 +89,21 @@ struct SteamPuff {
 
 // ---------- Геометрия ----------
 
-/// Прямоугольник кнопки «🏠 Меню» в игре (левый верхний угол)
+/// Прямоугольник кнопки «🏠» в игре — единый App Bar (левый верхний угол,
+/// тактильная кнопка только с иконкой домика)
 fn menu_button_rect() -> (f64, f64, f64, f64) {
-    (8.0, 12.0, 76.0, 42.0)
+    (16.0, 16.0, 48.0, 44.0)
 }
 
-/// Вкладки режимов «Посадка (+)» / «Высадка (-)»
+/// Вкладки режимов «Посадка (+)» / «Высадка (-)» — единый сегментированный
+/// переключатель на линии y=74..116 (общая подложка-капсула + активная вкладка)
 fn mode_tab_rect(i: usize) -> (f64, f64, f64, f64) {
-    match i {
-        0 => (88.0, 12.0, 100.0, 42.0),
-        _ => (192.0, 12.0, 100.0, 42.0),
-    }
+    segmented_rect(i, 2)
 }
 
-/// Кнопка переключения уровня сложности «До 5» / «До 10» (справа от вкладок)
+/// Кнопка переключения уровня сложности «До 5» / «До 10» — под сегментом
 fn level_btn_rect() -> (f64, f64, f64, f64) {
-    (296.0, 12.0, 116.0, 42.0)
+    (130.0, 124.0, 160.0, 36.0)
 }
 
 /// Окошки вагона: 5 в ряд (уровень 1) или 2 ряда по 5 (уровень 2, до 10).
@@ -160,6 +162,7 @@ impl TrainApp {
             cur_a: 0,
             cur_b: 0,
             last_example: None,
+            last_answer: None,
             wheel_angle: 0.0,
             steam: Vec::new(),
             message: None,
@@ -210,10 +213,20 @@ impl TrainApp {
             let j = (self.rng.next_u32() % (i as u32 + 1)) as usize;
             pairs.swap(i, j);
         }
+        // Выбор пары: не только сама пара (a, b) не повторяется подряд,
+        // но и её ответ (a+b или a-b) отличается от last_answer — чтобы
+        // не выпадало подряд 2+3=5, 1+4=5, 4+1=5.
         let mut a = pairs[0].0;
         let mut b = pairs[0].1;
         for &(pa, pb) in pairs.iter() {
-            if self.last_example != Some((self.mode, pa, pb)) {
+            if self.last_example == Some((self.mode, pa, pb)) {
+                continue;
+            }
+            let ans = match self.mode {
+                TrainMode::Add => pa + pb,
+                TrainMode::Sub => pa - pb,
+            };
+            if self.last_answer != Some(ans) {
                 a = pa;
                 b = pb;
                 break;
@@ -243,6 +256,8 @@ impl TrainApp {
                 }
             }
         }
+        // Запоминаем ответ — следующий раунд не будет с тем же числом
+        self.last_answer = Some(self.answer);
 
         self.gen_options();
     }
@@ -563,52 +578,40 @@ impl TrainApp {
         crate::menu::draw_score_badge(shared);
     }
 
-    /// Верхний UI: кнопка «Меню», вкладки режимов, табло примера
+    /// Верхний UI: кнопка «🏠», сегментированный переключатель режимов,
+    /// кнопка уровня и заголовок раздела
     fn draw_top_ui(&mut self) {
         let ctx = self.ctx.clone();
 
-        // Кнопка «Меню»
+        // Кнопка «🏠» — единый App Bar (тактильная, без серой рамки)
         let (bx, by, bw, bh) = menu_button_rect();
-        ctx.begin_path();
-        round_rect(&ctx, bx, by, bw, bh, 10.0);
-        ctx.set_fill_style_str("#eceff1");
-        ctx.fill();
-        ctx.set_stroke_style_str("#90a4ae");
-        ctx.set_line_width(2.0);
-        ctx.stroke();
+        draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#ffffff", "#cfd8dc");
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 13px Arial");
-        let label = "🏠 Меню";
+        ctx.set_font("bold 20px Arial");
+        let label = "🏠";
         let tw = text_width(&ctx, label);
-        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
 
-        // Вкладки режимов
-        let tabs = [("Посадка (+)", TrainMode::Add), ("Высадка (-)", TrainMode::Sub)];
-        for (i, (label, mode)) in tabs.iter().enumerate() {
-            let (bx, by, bw, bh) = mode_tab_rect(i);
-            let active = self.mode == *mode;
-            ctx.begin_path();
-            round_rect(&ctx, bx, by, bw, bh, 10.0);
-            ctx.set_fill_style_str(if active { "#1565c0" } else { "#eceff1" });
-            ctx.fill();
-            ctx.set_stroke_style_str("#90a4ae");
-            ctx.set_line_width(2.0);
-            ctx.stroke();
-            ctx.set_fill_style_str(if active { "#ffffff" } else { "#37474f" });
-            ctx.set_font("bold 13px Arial");
-            let tw = text_width(&ctx, label);
-            let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        // Заголовок раздела в единой верхней панели App Bar (по центру)
+        ctx.set_fill_style_str("#263238");
+        ctx.set_font("bold 21px Arial");
+        let title = "Весёлый паровозик";
+        let tw = text_width(&ctx, title);
+        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
+
+        // Единый сегментированный переключатель режимов
+        {
+            let labels = ["Посадка (+)", "Высадка (-)"];
+            let active = match self.mode {
+                TrainMode::Add => 0,
+                TrainMode::Sub => 1,
+            };
+            draw_segmented_control(&ctx, &labels, active);
         }
 
-        // Кнопка переключения уровня «До 5» / «До 10»
+        // Кнопка переключения уровня «До 5» / «До 10» (тактильная, без рамки)
         let (bx, by, bw, bh) = level_btn_rect();
-        ctx.begin_path();
-        round_rect(&ctx, bx, by, bw, bh, 10.0);
-        ctx.set_fill_style_str("#fff8e1");
-        ctx.fill();
-        ctx.set_stroke_style_str("#f9a825");
-        ctx.set_line_width(2.0);
-        ctx.stroke();
+        draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#fff8e1", "#f9a825");
         ctx.set_fill_style_str("#e65100");
         ctx.set_font("bold 13px Arial");
         let label = if self.max_total >= 10 { "Уровень: до 10" } else { "Уровень: до 5" };
@@ -626,15 +629,10 @@ impl TrainApp {
             TrainMode::Sub => (self.cur_a, self.cur_b, "-"),
         };
 
-        // Подложка табло
-        let (tx, ty, tw_, th) = (60.0, 130.0, 300.0, 70.0);
-        ctx.begin_path();
-        round_rect(&ctx, tx, ty, tw_, th, 16.0);
-        ctx.set_fill_style_str("#ffffff");
-        ctx.fill();
-        ctx.set_stroke_style_str("#90a4ae");
-        ctx.set_line_width(2.5);
-        ctx.stroke();
+        // Подложка табло — под новой верхней строкой (сегмент y=74..116,
+        // уровень y=124..160), чтобы не наезжала
+        let (tx, ty, tw_, th) = (60.0, 172.0, 300.0, 70.0);
+        draw_tactile_card(&ctx, tx, ty, tw_, th, 16.0, "#ffffff", "#cfd8dc");
 
         // Числа: A (синее) op B (зелёное) = ?
         ctx.set_font("bold 40px Arial");
@@ -938,7 +936,8 @@ impl TrainApp {
             self.options,
             in_car,
             on_platform,
-            self.depart_start.map(|s| format!("{:.0}ms", js_sys::Date::now() - s)).unwrap_or_else(|| "-".into()),
+            self.depart_start.map(|s| format!("{:.0}ms", js_sys::Date::now() - s)).unwrap_or_else(|| "-".into())
+,
             self.last_example
         )
     }

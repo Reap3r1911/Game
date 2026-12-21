@@ -454,7 +454,7 @@ fn organs_tick(organs_app: &mut organs::OrgansApp, shared: &mut SharedRef) {
 // ---------- Модуль меню ----------
 mod menu {
     use super::*;
-    use crate::common::{round_rect, text_width, draw_star};
+    use crate::common::{round_rect, text_width, draw_star, draw_tactile_card, score_badge_rect};
 
     /// Вид векторной иконки карточки игры в меню
     #[derive(Clone, Copy)]
@@ -466,14 +466,15 @@ mod menu {
     }
 
     /// Прямоугольники карточек-игр в меню: 4 широкие горизонтальные плашки
-    /// в один столбик (на всю ширину с отступами по бокам)
+    /// на единой сетке (x=16, w=388, h=92) с отступами 16px по краям
     fn card_clock() -> (f64, f64, f64, f64) {
-        (20.0, 200.0, 380.0, 95.0)
+        (16.0, 160.0, 388.0, 92.0)
     }
 
-    /// Кнопка «Сбросить счёт» (рядом с бейджем ⭐, требует подтверждения)
+    /// Кнопка «Сбросить счёт» в единой верхней панели App Bar (слева от бейджа ⭐,
+    /// требует подтверждения)
     pub fn reset_btn() -> (f64, f64, f64, f64) {
-        (232.0, 78.0, 84.0, 34.0)
+        (216.0, 16.0, 90.0, 44.0)
     }
 
     /// Кнопки подтверждения сброса: Да (0) / Нет (1)
@@ -485,17 +486,17 @@ mod menu {
     }
 
     fn card_train() -> (f64, f64, f64, f64) {
-        (20.0, 310.0, 380.0, 95.0)
+        (16.0, 266.0, 388.0, 92.0)
     }
 
     /// Карточка «Цвета»
     fn card_colors() -> (f64, f64, f64, f64) {
-        (20.0, 420.0, 380.0, 95.0)
+        (16.0, 372.0, 388.0, 92.0)
     }
 
     /// Карточка «Органы человека»
     fn card_organs() -> (f64, f64, f64, f64) {
-        (20.0, 530.0, 380.0, 95.0)
+        (16.0, 478.0, 388.0, 92.0)
     }
 
     pub fn draw(shared: &mut SharedRef) {
@@ -509,12 +510,11 @@ mod menu {
         // Живая погода + облака (общая отрисовка неба для всех разделов)
         draw_clouds(shared);
 
-        // Заголовок (ниже панели со звёздами и кнопкой сброса, чтобы не наезжал)
-        ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 28px Arial");
-        let title = "Выбери игру";
-        let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 165.0);
+        // Заголовок в единой верхней панели App Bar (y=16..60), выровнен
+        // по левому краю сетки — не наезжает на кнопку «Сбросить» (x=216)
+        ctx.set_fill_style_str("#263238");
+        ctx.set_font("bold 21px Arial");
+        let _ = ctx.fill_text("Учимся играя", 16.0, 44.0);
 
         // Бейдж общего счёта звёзд (справа вверху, как в играх)
         draw_score_badge(shared);
@@ -539,13 +539,8 @@ mod menu {
     /// одинаково на iPhone, Android и ПК)
     fn draw_card(ctx: CanvasRenderingContext2d, rect: (f64, f64, f64, f64), bg: &str, accent: &str, icon: CardIcon, title: &str, subtitle: &str) {
         let (x, y, w, h) = rect;
-        ctx.begin_path();
-        round_rect(&ctx, x, y, w, h, 18.0);
-        ctx.set_fill_style_str(bg);
-        ctx.fill();
-        ctx.set_stroke_style_str(accent);
-        ctx.set_line_width(3.0);
-        ctx.stroke();
+        // Тактильная карточка без серой рамки: мягкий нижний бортик-тень
+        draw_tactile_card(&ctx, x, y, w, h, 18.0, bg, "#b0bec5");
 
         // Векторная иконка слева в круглой плашке
         let icon_cx = x + 48.0;
@@ -751,23 +746,19 @@ mod menu {
         }
     }
 
-    /// Бейдж «⭐ N» с пружинной анимацией — общий для всех экранов
+    /// Бейдж «⭐ N» с пружинной анимацией — общий для всех экранов.
+    /// Единая верхняя панель (App Bar): тактильная капсула справа на линии y=16..60.
     pub fn draw_score_badge(shared: &mut SharedRef) {
         let ctx = shared.ctx.clone();
-        let (bx, by, bw, bh) = (323.0, 78.0, 85.0, 34.0);
+        let (bx, by, bw, bh) = score_badge_rect();
         let scale = shared.score.spring.value.clamp(0.8, 1.6);
         let cx = bx + bw / 2.0;
         let cy = by + bh / 2.0;
         ctx.save();
         let _ = ctx.translate(cx, cy);
         let _ = ctx.scale(scale, scale);
-        ctx.begin_path();
-        round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 12.0);
-        ctx.set_fill_style_str("#fff8e1");
-        ctx.fill();
-        ctx.set_stroke_style_str("#f9a825");
-        ctx.set_line_width(2.5);
-        ctx.stroke();
+        // Тактильная капсула без серой рамки: тёплый бортик-тень снизу
+        draw_tactile_card(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0, "#fff8e1", "#f9a825");
         let num = format!("{}", shared.score.total);
         ctx.set_font("bold 20px Arial");
         let nw = text_width(&ctx, &num);
@@ -781,22 +772,17 @@ mod menu {
         ctx.restore();
     }
 
-    /// Кнопка «Сбросить счёт» рядом с бейджем ⭐
+    /// Кнопка «Сбросить счёт» в единой верхней панели App Bar (тактильная,
+    /// без серой рамки: тёплый бортик-тень снизу)
     fn draw_reset_button(shared: &mut SharedRef) {
         let ctx = shared.ctx.clone();
         let (bx, by, bw, bh) = reset_btn();
-        ctx.begin_path();
-        round_rect(&ctx, bx, by, bw, bh, 10.0);
-        ctx.set_fill_style_str("#ffebee");
-        ctx.fill();
-        ctx.set_stroke_style_str("#ef9a9a");
-        ctx.set_line_width(2.0);
-        ctx.stroke();
+        draw_tactile_card(&ctx, bx, by, bw, bh, 14.0, "#ffebee", "#ef9a9a");
         ctx.set_fill_style_str("#c62828");
-        ctx.set_font("bold 12px Arial");
+        ctx.set_font("bold 13px Arial");
         let label = "Сбросить";
         let tw = text_width(&ctx, label);
-        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 4.0);
+        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
     }
 
     /// Плашка подтверждения «Точно сбросить?» с кнопками Да/Нет

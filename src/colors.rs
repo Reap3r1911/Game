@@ -76,6 +76,9 @@ struct State {
     wrong_streak: u32,
     hint_active: bool,
     score: u32,
+    /// Последний загаданный цвет — чтобы один и тот же цвет не выпадал
+    /// подряд во всех 3 подуровнях
+    last_hex: Option<&'static str>,
 }
 
 /// Приложение раздела «Цвета»
@@ -108,6 +111,7 @@ impl ColorsApp {
                 wrong_streak: 0,
                 hint_active: false,
                 score: 0,
+                last_hex: None,
             },
             rng: Rng((js_sys::Date::now() as u32).max(1)),
             btn_press: [0.0; 3],
@@ -120,7 +124,9 @@ impl ColorsApp {
         Ok(app)
     }
 
-    /// Новый пример под текущий подуровень
+    /// Новый пример под текущий подуровень.
+    /// Загаданный цвет гарантированно отличается от last_hex — один и тот же
+    /// цвет не повторяется подряд во всех 3 подуровнях.
     fn new_round(&mut self) {
         self.state.message = None;
         self.state.msg_until = None;
@@ -130,7 +136,15 @@ impl ColorsApp {
             SubLevel::Basic => {
                 // Показываем крупный цвет + предмет-якорь; ребёнок выбирает
                 // карточку с правильным названием цвета из трёх
-                let correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                let mut correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                if let Some(last) = self.state.last_hex {
+                    let mut guard = 0;
+                    while BASIC_COLORS[correct].hex == last && guard < 50 {
+                        correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                        guard += 1;
+                    }
+                }
+                self.state.last_hex = Some(BASIC_COLORS[correct].hex);
                 let mut idxs = vec![correct];
                 while idxs.len() < 3 {
                     let c = self.rng.next_u32() as usize % BASIC_COLORS.len();
@@ -154,7 +168,15 @@ impl ColorsApp {
             SubLevel::Shades => {
                 // Выбираем предмет заданного цвета среди трёх карточек-предметов.
                 // Каждый предмет привязан к своему цвету (якорь из Basic).
-                let correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                let mut correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                if let Some(last) = self.state.last_hex {
+                    let mut guard = 0;
+                    while BASIC_COLORS[correct].hex == last && guard < 50 {
+                        correct = self.rng.next_u32() as usize % BASIC_COLORS.len();
+                        guard += 1;
+                    }
+                }
+                self.state.last_hex = Some(BASIC_COLORS[correct].hex);
                 let mut idxs = vec![correct];
                 while idxs.len() < 3 {
                     let c = self.rng.next_u32() as usize % BASIC_COLORS.len();
@@ -176,10 +198,18 @@ impl ColorsApp {
             }
             SubLevel::Mixing => {
                 // Два полупрозрачных круга красок; ребёнок выбирает итоговый цвет
-                let m = self.rng.next_u32() as usize % MIXES.len();
+                let mut m = self.rng.next_u32() as usize % MIXES.len();
+                if let Some(last) = self.state.last_hex {
+                    let mut guard = 0;
+                    while MIXES[m].result == last && guard < 50 {
+                        m = (m + 1) % MIXES.len();
+                        guard += 1;
+                    }
+                }
                 self.state.mix_a = MIXES[m].a;
                 self.state.mix_b = MIXES[m].b;
                 let correct = MIXES[m].result;
+                self.state.last_hex = Some(correct);
                 // Три варианта итога: правильный + два других из палитры
                 let mut results = vec![correct];
                 while results.len() < 3 {
@@ -262,55 +292,37 @@ impl ColorsApp {
     fn draw_menu_button(&mut self) {
         let ctx = self.ctx.clone();
         let (bx, by, bw, bh) = menu_button_rect();
-        ctx.begin_path();
-        round_rect(&ctx, bx, by, bw, bh, 10.0);
-        ctx.set_fill_style_str("#eceff1");
-        ctx.fill();
-        ctx.set_stroke_style_str("#90a4ae");
-        ctx.set_line_width(2.0);
-        ctx.stroke();
+        // Тактильная кнопка без серой рамки: мягкий бортик-тень снизу
+        draw_tactile_card(&ctx, bx, by, bw, bh, 12.0, "#ffffff", "#cfd8dc");
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 13px Arial");
-        let label = "🏠 Меню";
+        ctx.set_font("bold 20px Arial");
+        let label = "🏠";
         let tw = text_width(&ctx, label);
-        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
+        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
     }
 
-    /// Заголовок раздела
+    /// Заголовок раздела — в единой верхней панели App Bar (y=16..60),
+    /// по центру между кнопкой «🏠» и бейджем звёзд
     fn draw_header(&mut self) {
         let ctx = self.ctx.clone();
-        ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 26px Arial");
-        let title = "🎨 Цвета";
+        ctx.set_fill_style_str("#263238");
+        ctx.set_font("bold 21px Arial");
+        let title = "Цвета";
         let tw = text_width(&ctx, title);
-        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 118.0);
+        let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0, 44.0);
     }
 
-    /// Переключатель подуровней (три кнопки в ряд)
+    /// Переключатель подуровней — единый сегментированный контрол
     fn draw_level_switcher(&mut self) {
         let ctx = self.ctx.clone();
         let levels = [SubLevel::Basic, SubLevel::Shades, SubLevel::Mixing];
-        let bw = 118.0;
-        let gap = 12.0;
-        let total = bw * 3.0 + gap * 2.0;
-        let start_x = (CANVAS_W - total) / 2.0;
-        for (i, lv) in levels.iter().enumerate() {
-            let bx = start_x + i as f64 * (bw + gap);
-            let by = 135.0;
-            let bh = 40.0;
-            let active = self.state.level == *lv;
-            ctx.begin_path();
-            round_rect(&ctx, bx, by, bw, bh, 10.0);
-            ctx.set_fill_style_str(if active { "#1565c0" } else { "#eceff1" });
-            ctx.fill();
-            ctx.set_stroke_style_str("#90a4ae");
-            ctx.set_line_width(2.0);
-            ctx.stroke();
-            ctx.set_fill_style_str(if active { "#ffffff" } else { "#37474f" });
-            ctx.set_font("bold 13px Arial");
-            let tw = text_width(&ctx, lv.label());
-            let _ = ctx.fill_text(lv.label(), bx + (bw - tw) / 2.0, by + bh / 2.0 + 5.0);
-        }
+        let labels: [&str; 3] = [levels[0].label(), levels[1].label(), levels[2].label()];
+        let active = match self.state.level {
+            SubLevel::Basic => 0,
+            SubLevel::Shades => 1,
+            SubLevel::Mixing => 2,
+        };
+        draw_segmented_control(&ctx, &labels, active);
     }
 
     /// Задание: крупный цвет/предмет или два круга красок
@@ -492,15 +504,11 @@ impl ColorsApp {
             return;
         }
 
-        // Переключатель подуровней
+        // Переключатель подуровней (единый сегментированный контрол)
         let levels = [SubLevel::Basic, SubLevel::Shades, SubLevel::Mixing];
-        let bw = 118.0;
-        let gap = 12.0;
-        let total = bw * 3.0 + gap * 2.0;
-        let start_x = (CANVAS_W - total) / 2.0;
         for (i, lv) in levels.iter().enumerate() {
-            let bx = start_x + i as f64 * (bw + gap);
-            if point_in_rect(x, y, bx, 135.0, bw, 40.0) {
+            let (bx, by, bw, bh) = segmented_rect(i, 3);
+            if point_in_rect(x, y, bx, by, bw, bh) {
                 if self.state.level != *lv {
                     self.state.level = *lv;
                     self.state.wrong_streak = 0;
@@ -573,7 +581,7 @@ impl ColorsApp {
     }
 }
 
-/// Прямоугольник кнопки «Меню» (общая геометрия с часами/поездиком)
+/// Прямоугольник кнопки «🏠 Меню» — единый App Bar (тактильная, только иконка)
 fn menu_button_rect() -> (f64, f64, f64, f64) {
-    (8.0, 12.0, 76.0, 42.0)
+    (16.0, 16.0, 48.0, 44.0)
 }

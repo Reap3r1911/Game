@@ -26,55 +26,16 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: flex-start;
+            justify-content: center;
             font-family: Arial, sans-serif;
             /* Вырезы «чёлки» и нижние панели iPhone/Android.
-               min 8px — чтобы верхняя часть букв «Учимся играя» не обрезалась у края экрана */
-            padding-top: max(8px, env(safe-area-inset-top));
+               Вся навигация живёт внутри канваса — HTML-шапки больше нет,
+               поэтому канвас занимает всю высоту экрана */
+            padding-top: env(safe-area-inset-top);
             padding-bottom: env(safe-area-inset-bottom);
             padding-left: env(safe-area-inset-left);
             padding-right: env(safe-area-inset-right);
             box-sizing: border-box;
-        }
-        h1 {
-            color: #37474f;
-            /* Компактный заголовок, который сжимается на низких экранах.
-               Уменьшен верхний отступ и размер — верхняя часть не обрезается у края */
-            font-size: clamp(12px, 2.6vh, 22px);
-            margin: 0.2vh 0;
-            flex: 0 0 auto;
-        }
-        /* Верхняя навигация между разделами (компактная, без прокрутки) */
-        #nav {
-            flex: 0 0 auto;
-            display: flex;
-            gap: 8px;
-            margin: 0.4vh 0;
-            width: 100%;
-            max-width: 420px;
-            justify-content: center;
-        }
-        #nav button {
-            flex: 1 1 0;
-            min-width: 0;
-            padding: 8px 4px;
-            font-family: Arial, sans-serif;
-            font-size: clamp(12px, 2.4vh, 15px);
-            font-weight: bold;
-            color: #37474f;
-            background: #eceff1;
-            border: 2px solid #90a4ae;
-            border-radius: 10px;
-            cursor: pointer;
-            touch-action: manipulation;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        #nav button.active {
-            color: #ffffff;
-            background: #1565c0;
-            border-color: #0d47a1;
         }
         /* Контейнер игры: занимает всё свободное место по высоте */
         #game-wrap {
@@ -96,19 +57,12 @@
     </style>
 </head>
 <body>
-    <h1>Учимся играя</h1>
-    <nav id="nav">
-        <button data-section="0">🕒 Время</button>
-        <button data-section="1">🚂 Счёт</button>
-        <button data-section="2">🎨 Цвета</button>
-        <button data-section="3">♥ Органы</button>
-    </nav>
     <div id="game-wrap">
         <canvas id="clock-canvas"></canvas>
     </div>
 
     <script type="module">
-        import init, { ClockGame, debug_state, goto_section } from './my_clock_game.js?v=cb395c2';
+        import init, { ClockGame, debug_state } from './my_clock_game.js?v=131911';
 
         // Логический размер канваса (совпадает с CANVAS_W/CANVAS_H в Rust).
         // Вся отрисовка игры — в этих координатах; CSS-масштаб учитывает
@@ -143,32 +97,6 @@
             new ClockGame('clock-canvas');
             window.debugState = () => debug_state();
             fitCanvas();
-
-            // Верхняя навигация: переключение разделов без прокрутки.
-            // На главном экране (меню) ни одна кнопка не подсвечена —
-            // сбрасываем активный класс при загрузке и при клике по канвасу
-            // на кнопку «Меню» внутри игры.
-            const navButtons = document.querySelectorAll('#nav button');
-            navButtons.forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const idx = parseInt(btn.dataset.section, 10);
-                    if (goto_section(idx)) {
-                        navButtons.forEach(b => b.classList.remove('active'));
-                        btn.classList.add('active');
-                    }
-                });
-            });
-
-            // Если пользователь вернулся в главное меню (кнопка «Меню» на канвасе),
-            // сбрасываем подсветку кнопок навигации.
-            const canvas = document.getElementById('clock-canvas');
-            canvas.addEventListener('pointerdown', () => {
-                setTimeout(() => {
-                    if (window.debugState && window.debugState().startsWith('screen=Menu')) {
-                        navButtons.forEach(b => b.classList.remove('active'));
-                    }
-                }, 50);
-            });
         }
 
         main().catch(console.error);

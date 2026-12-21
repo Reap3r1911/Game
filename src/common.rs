@@ -275,8 +275,79 @@ pub fn difficulty_rect() -> (f64, f64, f64, f64) {
 
 #[allow(dead_code)]
 pub fn score_badge_rect() -> (f64, f64, f64, f64) {
-    // Правый верхний угол: выровнен по правому краю карточки (CANVAS_W - 12 - 85)
-    (323.0, 78.0, 85.0, 34.0)
+    // Единая верхняя панель (App Bar): правый край — бейдж «⭐ N» на линии y=16..60
+    (316.0, 16.0, 88.0, 44.0)
+}
+
+/// Прямоугольник тактильной кнопки «🏠 Меню» в левой части App Bar.
+/// Единый для всех разделов: y=16, h=44, только крупная иконка домика.
+#[allow(dead_code)]
+pub fn home_button_rect() -> (f64, f64, f64, f64) {
+    (16.0, 16.0, 48.0, 44.0)
+}
+
+/// Геометрия сегментированного переключателя режимов (Segmented Control):
+/// общая подложка-капсула (x=16, y=74, w=388, h=42) и прямоугольник i-й вкладки.
+/// Единый стиль для «Органов», «Цветов», «Часов» и «Паровозика».
+pub fn segmented_rect(i: usize, count: usize) -> (f64, f64, f64, f64) {
+    let pad = 5.0;
+    let gw = (CANVAS_W - 32.0 - pad * 2.0) / count as f64;
+    (16.0 + pad + i as f64 * gw, 79.0, gw, 32.0)
+}
+
+/// Тактильная кнопка/карточка без серых рамок: мягкий нижний объёмный бортик
+/// (тень со смещением +4px по Y цветом shadow) и сверху чистая карточка цвета bg
+/// со скруглением r. Выглядит как в современных детских обучающих приложениях
+/// и убирает визуальный шум.
+pub fn draw_tactile_card(
+    ctx: &CanvasRenderingContext2d,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    r: f64,
+    bg: &str,
+    shadow: &str,
+) {
+    // Нижний объёмный бортик-тень (+4px по Y)
+    ctx.begin_path();
+    round_rect(ctx, x, y + 4.0, w, h, r);
+    ctx.set_fill_style_str(shadow);
+    ctx.fill();
+    // Чистая карточка сверху
+    ctx.begin_path();
+    round_rect(ctx, x, y, w, h, r);
+    ctx.set_fill_style_str(bg);
+    ctx.fill();
+}
+
+/// Сегментированный переключатель режимов: светлая тактильная подложка-капсула
+/// с мягкой тенью; активная вкладка выделена мягким насыщенным цветом (#1976d2
+/// с белым текстом), неактивные — спокойный тёмно-серый текст без лишних рамок.
+/// labels — подписи вкладок, active — индекс активной вкладки.
+pub fn draw_segmented_control(
+    ctx: &CanvasRenderingContext2d,
+    labels: &[&str],
+    active: usize,
+) {
+    let count = labels.len();
+    // Подложка-капсула (тактильная, без серой рамки)
+    draw_tactile_card(ctx, 16.0, 74.0, 388.0, 42.0, 14.0, "#ffffff", "#cfd8dc");
+    for (i, label) in labels.iter().enumerate() {
+        let (gx, gy, gw, gh) = segmented_rect(i, count);
+        if i == active {
+            ctx.begin_path();
+            round_rect(ctx, gx, gy, gw, gh, 10.0);
+            ctx.set_fill_style_str("#1976d2");
+            ctx.fill();
+            ctx.set_fill_style_str("#ffffff");
+        } else {
+            ctx.set_fill_style_str("#546e7a");
+        }
+        ctx.set_font("bold 13px Arial");
+        let tw = text_width(ctx, label);
+        let _ = ctx.fill_text(label, gx + (gw - tw) / 2.0, gy + gh / 2.0 + 5.0);
+    }
 }
 
 /// Прямоугольник кнопки «Дальше →» / «Закрепить! →» в обучалке (внизу под башней)

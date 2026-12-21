@@ -438,9 +438,19 @@ mod menu {
     use super::*;
     use crate::common::{round_rect, text_width, draw_star};
 
-    /// Прямоугольники карточек-игр в меню (сетка 2×2, все 4 игры без скролла)
+    /// Вид векторной иконки карточки игры в меню
+    #[derive(Clone, Copy)]
+    enum CardIcon {
+        Clock,
+        Train,
+        Palette,
+        Heart,
+    }
+
+    /// Прямоугольники карточек-игр в меню: 4 широкие горизонтальные плашки
+    /// в один столбик (на всю ширину с отступами по бокам)
     fn card_clock() -> (f64, f64, f64, f64) {
-        (18.0, 205.0, 187.0, 130.0)
+        (20.0, 200.0, 380.0, 95.0)
     }
 
     /// Кнопка «Сбросить счёт» (рядом с бейджем ⭐, требует подтверждения)
@@ -457,17 +467,17 @@ mod menu {
     }
 
     fn card_train() -> (f64, f64, f64, f64) {
-        (215.0, 205.0, 187.0, 130.0)
+        (20.0, 310.0, 380.0, 95.0)
     }
 
     /// Карточка «Цвета»
     fn card_colors() -> (f64, f64, f64, f64) {
-        (18.0, 350.0, 187.0, 130.0)
+        (20.0, 420.0, 380.0, 95.0)
     }
 
     /// Карточка «Органы человека»
     fn card_organs() -> (f64, f64, f64, f64) {
-        (215.0, 350.0, 187.0, 130.0)
+        (20.0, 530.0, 380.0, 95.0)
     }
 
     pub fn draw(shared: &mut SharedRef) {
@@ -509,11 +519,12 @@ mod menu {
         // Кнопка сброса счёта (плашка подтверждения рисуется поверх карточек в конце)
         draw_reset_button(shared);
 
-        // Сетка 2×2: все четыре игры помещаются на экране без скролла
-        draw_card(ctx.clone(), card_clock(), "#e8f5e9", "#2e7d32", "🕐", "Мои часы", "Научись читать время", 17.0);
-        draw_card(ctx.clone(), card_train(), "#fff3e0", "#e65100", "🚂", "Весёлый паровозик", "Учись считать: плюс и минус", 14.0);
-        draw_card(ctx.clone(), card_colors(), "#fce4ec", "#c2185b", "🎨", "Цвета", "Изучай цвета и оттенки", 17.0);
-        draw_card(ctx, card_organs(), "#e3f2fd", "#1565c0", "🫀", "Органы человека", "Узнай, как устроено тело", 14.0);
+        // Сетка из 4 широких горизонтальных плашек в столбик — все игры
+        // помещаются на экране без скролла, текст гарантированно внутри
+        draw_card(ctx.clone(), card_clock(), "#e8f5e9", "#2e7d32", CardIcon::Clock, "Мои часы", "Научись читать время");
+        draw_card(ctx.clone(), card_train(), "#fff3e0", "#e65100", CardIcon::Train, "Весёлый паровозик", "Учись считать: плюс и минус");
+        draw_card(ctx.clone(), card_colors(), "#fce4ec", "#c2185b", CardIcon::Palette, "Цвета", "Изучай цвета и оттенки");
+        draw_card(ctx, card_organs(), "#e3f2fd", "#1565c0", CardIcon::Heart, "Органы человека", "Узнай, как устроено тело");
 
         // Плашка «Точно сбросить?» — поверх карточек, чтобы их не перекрывала
         if *shared.reset_confirm {
@@ -521,7 +532,9 @@ mod menu {
         }
     }
 
-    fn draw_card(ctx: CanvasRenderingContext2d, rect: (f64, f64, f64, f64), bg: &str, accent: &str, icon: &str, title: &str, subtitle: &str, title_size: f64) {
+    /// Вид векторной иконки карточки (canvas-рисование, без эмодзи —
+    /// одинаково на iPhone, Android и ПК)
+    fn draw_card(ctx: CanvasRenderingContext2d, rect: (f64, f64, f64, f64), bg: &str, accent: &str, icon: CardIcon, title: &str, subtitle: &str) {
         let (x, y, w, h) = rect;
         ctx.begin_path();
         round_rect(&ctx, x, y, w, h, 18.0);
@@ -531,17 +544,105 @@ mod menu {
         ctx.set_line_width(3.0);
         ctx.stroke();
 
-        // Иконка слева (компактная)
-        ctx.set_font("40px Arial");
-        let _ = ctx.fill_text(icon, x + 16.0, y + h / 2.0 + 14.0);
+        // Векторная иконка слева в круглой плашке
+        let icon_cx = x + 48.0;
+        let icon_cy = y + h / 2.0;
+        ctx.begin_path();
+        let _ = ctx.arc(icon_cx, icon_cy, 30.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.set_fill_style_str("#ffffff");
+        ctx.fill();
+        ctx.set_stroke_style_str(accent);
+        ctx.set_line_width(2.5);
+        ctx.stroke();
+        match icon {
+            CardIcon::Clock => {
+                // Часы: циферблат со стрелками
+                ctx.set_stroke_style_str("#2e7d32");
+                ctx.set_line_width(2.5);
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx, icon_cy, 18.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(icon_cx, icon_cy);
+                ctx.line_to(icon_cx, icon_cy - 12.0);
+                ctx.stroke();
+                ctx.begin_path();
+                ctx.move_to(icon_cx, icon_cy);
+                ctx.line_to(icon_cx + 9.0, icon_cy + 4.0);
+                ctx.stroke();
+            }
+            CardIcon::Train => {
+                // Паровозик: корпус, кабина, колёса, дым
+                ctx.set_fill_style_str("#e65100");
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx - 20.0, icon_cy - 4.0, 30.0, 14.0, 3.0);
+                ctx.fill();
+                ctx.begin_path();
+                round_rect(&ctx, icon_cx + 4.0, icon_cy - 12.0, 14.0, 22.0, 3.0);
+                ctx.fill();
+                ctx.set_fill_style_str("#4e342e");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 12.0, icon_cy + 12.0, 5.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx + 8.0, icon_cy + 12.0, 5.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                // Дым
+                ctx.set_fill_style_str("#90a4ae");
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 14.0, icon_cy - 12.0, 4.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx - 8.0, icon_cy - 17.0, 3.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+            }
+            CardIcon::Palette => {
+                // Палитра: круг с цветными точками
+                ctx.set_stroke_style_str("#c2185b");
+                ctx.set_line_width(2.5);
+                ctx.begin_path();
+                let _ = ctx.arc(icon_cx, icon_cy, 18.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                let dots: [(&str, f64, f64); 4] = [
+                    ("#e53935", -7.0, -6.0),
+                    ("#1e88e5", 7.0, -6.0),
+                    ("#fdd835", -7.0, 7.0),
+                    ("#43a047", 7.0, 7.0),
+                ];
+                for (color, dx, dy) in dots.iter() {
+                    ctx.set_fill_style_str(color);
+                    ctx.begin_path();
+                    let _ = ctx.arc(icon_cx + *dx, icon_cy + *dy, 5.0, 0.0, std::f64::consts::PI * 2.0);
+                    ctx.fill();
+                }
+            }
+            CardIcon::Heart => {
+                // Красное сердце (векторное, без эмодзи 🫀)
+                ctx.set_fill_style_str("#c62828");
+                let hx = icon_cx;
+                let hy = icon_cy - 2.0;
+                ctx.begin_path();
+                let _ = ctx.arc(hx - 6.0, hy - 3.0, 7.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                let _ = ctx.arc(hx + 6.0, hy - 3.0, 7.5, 0.0, std::f64::consts::PI * 2.0);
+                ctx.fill();
+                ctx.begin_path();
+                ctx.move_to(hx - 13.0, hy - 0.5);
+                ctx.line_to(hx, hy + 13.0);
+                ctx.line_to(hx + 13.0, hy - 0.5);
+                ctx.close_path();
+                ctx.fill();
+            }
+        }
 
-        // Заголовок и подзаголовок (текст слева от иконки)
+        // Заголовок и подзаголовок (текст справа от иконки, гарантированно внутри)
         ctx.set_fill_style_str(accent);
-        ctx.set_font(&format!("bold {}px Arial", title_size));
-        let _ = ctx.fill_text(title, x + 68.0, y + h / 2.0 - 10.0);
-        ctx.set_font("12px Arial");
+        ctx.set_font("bold 20px Arial");
+        let _ = ctx.fill_text(title, x + 92.0, y + h / 2.0 - 6.0);
+        ctx.set_font("14px Arial");
         ctx.set_fill_style_str("#546e7a");
-        let _ = ctx.fill_text(subtitle, x + 68.0, y + h / 2.0 + 14.0);
+        let _ = ctx.fill_text(subtitle, x + 92.0, y + h / 2.0 + 18.0);
     }
 
     /// Облака (общие): рисуются на всех экранах

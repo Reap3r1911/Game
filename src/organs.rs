@@ -1,6 +1,8 @@
 //! Раздел «Органы человека»: добрый схематичный силуэт и изучение органов.
-//! Спокойная подача для детей с РАС: без натуралистичной анатомии,
-//! после 2 ошибок подряд — мягкая подсветка правильной зоны/карточки.
+//! Режим 1 «Где находится?» — перетаскивание органа на слот силуэта (или тап).
+//! Режим 2 «Зачем нужен?» — интерактивная энциклопедия: нажатие на орган
+//! показывает название, крупную иконку и простое объяснение.
+//! Спокойная подача для детей с РАС: после 2 ошибок подряд — мягкая подсветка.
 
 use wasm_bindgen::prelude::*;
 use web_sys::CanvasRenderingContext2d;
@@ -14,7 +16,7 @@ struct Organ {
     icon: IconKind,
     /// Простое описание функции («Зачем нужен?»)
     func: &'static str,
-    /// Центр органа на силуэте (координаты канваса 420x810)
+    /// Центр органа/слота на силуэте (координаты канваса 420x810)
     cx: f64,
     cy: f64,
     /// Радиус зоны нажатия/подсветки
@@ -35,19 +37,19 @@ enum IconKind {
 }
 
 const ORGANS: [Organ; 6] = [
-    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать и управлять телом", cx: 210.0, cy: 235.0, r: 34.0, color: "#f8bbd0" },
-    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу", cx: 232.0, cy: 375.0, r: 30.0, color: "#ef9a9a" },
-    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают дышать воздухом", cx: 185.0, cy: 368.0, r: 34.0, color: "#b3e5fc" },
-    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду и даёт силы", cx: 205.0, cy: 438.0, r: 30.0, color: "#ffcc80" },
-    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от лишнего", cx: 250.0, cy: 432.0, r: 28.0, color: "#ce93d8" },
-    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют лишнюю воду из крови", cx: 210.0, cy: 495.0, r: 28.0, color: "#a5d6a7" },
+    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 248.0, r: 30.0, color: "#f8bbd0" },
+    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 190.0, cy: 362.0, r: 34.0, color: "#b3e5fc" },
+    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 232.0, cy: 378.0, r: 26.0, color: "#ef9a9a" },
+    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 198.0, cy: 432.0, r: 28.0, color: "#ffcc80" },
+    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 246.0, cy: 430.0, r: 26.0, color: "#ce93d8" },
+    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 482.0, r: 26.0, color: "#a5d6a7" },
 ];
 
 /// Режим внутри раздела
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum SubMode {
-    Where,   // «Где находится?» — нажать орган на силуэте или выбрать карточку
-    Why,     // «Зачем нужен?» — описание функции с иконкой
+    Where,   // «Где находится?» — перетащи орган на слот силуэта
+    Why,     // «Зачем нужен?» — интерактивная энциклопедия по нажатию
 }
 
 impl SubMode {
@@ -62,11 +64,13 @@ impl SubMode {
 /// Состояние раздела
 struct State {
     mode: SubMode,
-    /// Индекс текущего органа-задания в ORGANS
+    /// Индекс текущего органа-задания в ORGANS (режим Where)
     target_idx: usize,
-    /// Режим Where: три карточки-названия (индексы органов), правильный — correct_idx
+    /// Режим Where: три карточки органов внизу (индексы), правильный — correct_idx
     card_idxs: [usize; 3],
     correct_idx: usize,
+    /// Выбранный орган в режиме Why (энциклопедия); None — ничего не выбрано
+    selected_organ: Option<usize>,
     message: Option<String>,
     msg_until: Option<f64>,
     wrong_streak: u32,
@@ -81,6 +85,13 @@ pub struct OrgansApp {
     rng: Rng,
     btn_press: [f64; 3],
     last_frame_ms: f64,
+    /// Перетаскиваемая карточка (индекс в card_idxs), если палец/мышца на ней
+    drag_card: Option<usize>,
+    /// Позиция перетаскиваемого органа
+    drag_x: f64,
+    drag_y: f64,
+    /// Карточка, выбранная тапом (для сценария «тап по карточке -> тап по человечку»)
+    selected_card: Option<usize>,
     pub score_bump_requested: bool,
     pub menu_requested: bool,
     pub goto_section: Option<usize>,
@@ -95,6 +106,7 @@ impl OrgansApp {
                 target_idx: 0,
                 card_idxs: [0, 1, 2],
                 correct_idx: 0,
+                selected_organ: None,
                 message: None,
                 msg_until: None,
                 wrong_streak: 0,
@@ -104,6 +116,10 @@ impl OrgansApp {
             rng: Rng((js_sys::Date::now() as u32).max(1)),
             btn_press: [0.0; 3],
             last_frame_ms: js_sys::Date::now(),
+            drag_card: None,
+            drag_x: 0.0,
+            drag_y: 0.0,
+            selected_card: None,
             score_bump_requested: false,
             menu_requested: false,
             goto_section: None,
@@ -117,6 +133,8 @@ impl OrgansApp {
         self.state.message = None;
         self.state.msg_until = None;
         self.state.hint_active = false;
+        self.drag_card = None;
+        self.selected_card = None;
         let target = self.rng.next_u32() as usize % ORGANS.len();
         self.state.target_idx = target;
         // Три карточки: правильный орган + два других уникальных
@@ -148,24 +166,6 @@ impl OrgansApp {
         };
     }
 
-    /// Нажатие на орган силуэта (режим «Где находится?»)
-    fn tap_organ(&mut self, idx: usize) {
-        if idx == self.state.target_idx {
-            self.on_success();
-        } else {
-            self.on_wrong();
-        }
-    }
-
-    /// Нажатие карточки-названия (режим «Где находится?»)
-    fn tap_card(&mut self, card_i: usize) {
-        if card_i == self.state.correct_idx {
-            self.on_success();
-        } else {
-            self.on_wrong();
-        }
-    }
-
     fn on_success(&mut self) {
         self.state.score += 1;
         self.state.wrong_streak = 0;
@@ -179,7 +179,7 @@ impl OrgansApp {
         self.state.wrong_streak += 1;
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
-            self.set_message("Подсветка покажет, где он находится!");
+            self.set_message("Подсветка покажет, куда положить!");
         } else {
             self.set_message("Попробуй ещё раз!");
         }
@@ -230,10 +230,11 @@ impl OrgansApp {
 
     fn draw_header(&mut self) {
         let ctx = self.ctx.clone();
-        // Заголовок чуть левее и компактнее — не наезжает на бейдж со звёздами справа
+        // Заголовок без эмодзи 🫀 (не поддерживается шрифтами — пустой квадратик).
+        // Чуть левее и компактнее — не наезжает на бейдж со звёздами справа.
         ctx.set_fill_style_str("#37474f");
         ctx.set_font("bold 21px Arial");
-        let title = "🫀 Органы человека";
+        let title = "♥ Органы человека";
         let tw = text_width(&ctx, title);
         let _ = ctx.fill_text(title, (CANVAS_W - tw) / 2.0 - 14.0, 118.0);
     }
@@ -265,18 +266,18 @@ impl OrgansApp {
         }
     }
 
-    /// Добрый схематичный силуэт человека (голова, туловище, руки, ноги).
-    /// Силуэт опущен ниже и компактнее по высоте — голова не перекрывает
-    /// переключатель режимов и текст вопроса.
+    /// Добрый схематичный силуэт человека. Мягкий светло-бежевый/персиковый
+    /// фон тела — органы на нём чётко выделяются. Голова строго ниже строки
+    /// вопроса и переключателя режимов.
     fn draw_silhouette(&mut self) {
         let ctx = self.ctx.clone();
-        // Мягкий тёплый силуэт — «friendly», без деталей анатомии
-        let body = "#ffe0b2";
-        let outline = "#ffb74d";
+        // Мягкий персиково-бежевый силуэт (отличается от цветов органов)
+        let body = "#fde8d7";
+        let outline = "#e8b98a";
 
-        // Голова (центр ниже: 235 вместо 175)
+        // Голова (центр 248 — строго ниже вопроса y=195 и переключателя y=135..175)
         ctx.begin_path();
-        let _ = ctx.arc(210.0, 235.0, 42.0, 0.0, std::f64::consts::PI * 2.0);
+        let _ = ctx.arc(210.0, 248.0, 40.0, 0.0, std::f64::consts::PI * 2.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
@@ -285,13 +286,13 @@ impl OrgansApp {
 
         // Шея
         ctx.begin_path();
-        round_rect(&ctx, 198.0, 274.0, 24.0, 16.0, 5.0);
+        round_rect(&ctx, 198.0, 285.0, 24.0, 14.0, 5.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
 
-        // Туловище (скруглённый прямоугольник, компактнее по высоте)
+        // Туловище (скруглённый прямоугольник)
         ctx.begin_path();
-        round_rect(&ctx, 152.0, 288.0, 116.0, 210.0, 36.0);
+        round_rect(&ctx, 152.0, 296.0, 116.0, 205.0, 34.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
@@ -300,57 +301,79 @@ impl OrgansApp {
 
         // Руки (скруглённые прямоугольники по бокам)
         ctx.begin_path();
-        round_rect(&ctx, 122.0, 296.0, 28.0, 150.0, 14.0);
+        round_rect(&ctx, 122.0, 304.0, 28.0, 145.0, 14.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
         ctx.begin_path();
-        round_rect(&ctx, 270.0, 296.0, 28.0, 150.0, 14.0);
+        round_rect(&ctx, 270.0, 304.0, 28.0, 145.0, 14.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
 
-        // Ноги (короче)
+        // Ноги (короткие)
         ctx.begin_path();
-        round_rect(&ctx, 167.0, 492.0, 34.0, 105.0, 17.0);
+        round_rect(&ctx, 167.0, 495.0, 34.0, 100.0, 17.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
         ctx.begin_path();
-        round_rect(&ctx, 219.0, 492.0, 34.0, 105.0, 17.0);
+        round_rect(&ctx, 219.0, 495.0, 34.0, 100.0, 17.0);
         ctx.set_fill_style_str(body);
         ctx.fill();
         ctx.set_stroke_style_str(outline);
         ctx.stroke();
+    }
 
-        // Органы: пастельные овалы с векторными иконками внутри
+    /// Пунктирные слоты-контуры органов на силуэте (режим «Где находится?»).
+    /// Целевой слот подсвечивается при перетаскивании рядом или после 2 ошибок.
+    fn draw_slots(&mut self) {
+        let ctx = self.ctx.clone();
+        let pulse = 0.7 + 0.3 * ((js_sys::Date::now() / 450.0) % std::f64::consts::PI).sin();
         for (i, organ) in ORGANS.iter().enumerate() {
-            let is_target = self.state.mode == SubMode::Where && i == self.state.target_idx;
-            let is_hint = self.state.hint_active && is_target;
-            if is_hint {
-                // Мягкая пульсирующая подсветка нужной зоны
-                ctx.save();
-                let pulse = 0.85 + 0.15 * ((js_sys::Date::now() / 500.0) % std::f64::consts::PI).sin();
-                ctx.set_global_alpha(0.35 * pulse);
+            let is_target = i == self.state.target_idx;
+            // Подсветка правильного слота: при перетаскивании рядом или подсказка
+            let near = if let Some(card) = self.drag_card {
+                let dist = ((self.drag_x - organ.cx).powi(2) + (self.drag_y - organ.cy).powi(2)).sqrt();
+                is_target && self.state.card_idxs[card] == self.state.target_idx && dist < 55.0
+            } else {
+                false
+            };
+            let hint = self.state.hint_active && is_target;
+
+            ctx.save();
+            if near || hint {
+                // Мягкая пульсирующая зелёная подсветка правильного слота
+                ctx.set_global_alpha(0.4 * pulse);
                 ctx.begin_path();
-                let _ = ctx.arc(organ.cx, organ.cy, organ.r + 12.0 * pulse, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(organ.cx, organ.cy, organ.r + 10.0 * pulse, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str("#66bb6a");
                 ctx.fill();
                 ctx.restore();
+            } else {
+                ctx.restore();
             }
-            // Сам орган — мягкий овал
+
+            // Пунктирный контур-слот
+            ctx.save();
+            let _ = ctx.translate(organ.cx, organ.cy);
+            ctx.set_stroke_style_str(if near || hint { "#43a047" } else { "#bcaaa4" });
+            ctx.set_line_width(2.5);
+            // Пунктирный контур слота
+            let dash = js_sys::Array::new();
+            dash.push(&JsValue::from_f64(6.0));
+            dash.push(&JsValue::from_f64(5.0));
+            let _ = ctx.set_line_dash(&dash);
             ctx.begin_path();
-            let _ = ctx.ellipse(organ.cx, organ.cy, organ.r, organ.r * 0.82, 0.0, 0.0, std::f64::consts::PI * 2.0);
-            ctx.set_fill_style_str(organ.color);
-            ctx.fill();
-            ctx.set_stroke_style_str("#8d6e63");
-            ctx.set_line_width(2.0);
+            let _ = ctx.ellipse(0.0, 0.0, organ.r, organ.r * 0.82, 0.0, 0.0, std::f64::consts::PI * 2.0);
             ctx.stroke();
-            // Векторная иконка органа внутри (без эмодзи — работает на всех устройствах)
-            self.draw_organ_icon(organ.icon, organ.cx, organ.cy);
+            // Полупрозрачная «призрак-иконка» — намёк, что сюда класть орган
+            ctx.set_global_alpha(0.35);
+            self.draw_organ_icon(organ.icon, 0.0, 0.0);
+            ctx.restore();
         }
     }
 
@@ -469,42 +492,50 @@ impl OrgansApp {
         ctx.restore();
     }
 
-    /// Режим «Где находится?»: задание + силуэт + три карточки-названия
+    /// Режим «Где находится?»: задание + силуэт со слотами + панель с карточками
     fn draw_where_mode(&mut self) {
         let ctx = self.ctx.clone();
         let target = &ORGANS[self.state.target_idx];
 
-        // Задание: название органа крупно
+        // Чёткое задание сверху
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 20px Arial");
-        let q = format!("Где находится «{}»?", target.name);
+        ctx.set_font("bold 19px Arial");
+        let q = format!("Перетащи на место: {}", target.name);
         let qw = text_width(&ctx, &q);
-        let _ = ctx.fill_text(&q, (CANVAS_W - qw) / 2.0, 205.0);
+        let _ = ctx.fill_text(&q, (CANVAS_W - qw) / 2.0, 195.0);
 
         self.draw_silhouette();
+        self.draw_slots();
 
-        // Три карточки-названия внизу
-        let bw = 118.0;
-        let bh = 52.0;
-        let gap = 16.0;
-        let total = bw * 3.0 + gap * 2.0;
-        let start_x = (CANVAS_W - total) / 2.0;
-        let by = 640.0;
+        // Зелёная панель с тремя крупными карточками органов внизу
+        let (px, py, pw, ph) = cards_panel_rect();
+        ctx.begin_path();
+        round_rect(&ctx, px, py, pw, ph, 16.0);
+        ctx.set_fill_style_str("#c8e6c9");
+        ctx.fill();
+        ctx.set_stroke_style_str("#66bb6a");
+        ctx.set_line_width(2.5);
+        ctx.stroke();
+
         for i in 0..3 {
-            let bx = start_x + i as f64 * (bw + gap);
+            let (bx, by, bw, bh) = card_rect(i);
+            // Перетаскиваемую карточку не рисуем на месте — она «в руке»
+            if self.drag_card == Some(i) {
+                continue;
+            }
             let press = self.btn_press[i];
-            let scale = 1.0 - press * 0.12;
+            let scale = 1.0 - press * 0.1;
             let cx = bx + bw / 2.0;
             let cy = by + bh / 2.0;
             ctx.save();
             let _ = ctx.translate(cx, cy);
             let _ = ctx.scale(scale, scale);
             ctx.begin_path();
-            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 12.0);
-            ctx.set_fill_style_str(if press > 0.3 { "#ffe0b2" } else { "#ffffff" });
+            round_rect(&ctx, -bw / 2.0, -bh / 2.0, bw, bh, 14.0);
+            ctx.set_fill_style_str(if press > 0.3 || self.selected_card == Some(i) { "#fff9c4" } else { "#ffffff" });
             ctx.fill();
             let is_hint = self.state.hint_active && i == self.state.correct_idx;
-            if is_hint {
+            if is_hint || self.selected_card == Some(i) {
                 ctx.set_stroke_style_str("#66bb6a");
                 ctx.set_line_width(4.0);
             } else {
@@ -512,80 +543,132 @@ impl OrgansApp {
                 ctx.set_line_width(2.0);
             }
             ctx.stroke();
+            // Векторная иконка органа + название под ней
             let organ = &ORGANS[self.state.card_idxs[i]];
+            self.draw_organ_icon(organ.icon, 0.0, -8.0);
             ctx.set_fill_style_str("#37474f");
-            ctx.set_font("bold 15px Arial");
-            let label = organ.name;
-            let tw = text_width(&ctx, label);
-            let _ = ctx.fill_text(label, -tw / 2.0, 6.0);
+            ctx.set_font("bold 13px Arial");
+            let tw = text_width(&ctx, organ.name);
+            let _ = ctx.fill_text(organ.name, -tw / 2.0, bh / 2.0 - 8.0);
             ctx.restore();
+        }
+
+        // Перетаскиваемый орган рисуется поверх всего — «в руке» ребёнка
+        if let Some(card) = self.drag_card {
+            let organ = &ORGANS[self.state.card_idxs[card]];
+            ctx.save();
+            let _ = ctx.translate(self.drag_x, self.drag_y);
+            // Мягкая тень под «рукой»
+            ctx.set_global_alpha(0.25);
+            ctx.begin_path();
+            let _ = ctx.arc(3.0, 5.0, organ.r + 6.0, 0.0, std::f64::consts::PI * 2.0);
+            ctx.set_fill_style_str("#000000");
+            ctx.fill();
+            ctx.restore();
+            ctx.begin_path();
+            let _ = ctx.arc(self.drag_x, self.drag_y, organ.r + 4.0, 0.0, std::f64::consts::PI * 2.0);
+            ctx.set_fill_style_str("#ffffff");
+            ctx.fill();
+            ctx.set_stroke_style_str("#66bb6a");
+            ctx.set_line_width(3.0);
+            ctx.stroke();
+            self.draw_organ_icon(organ.icon, self.drag_x, self.drag_y);
         }
     }
 
-    /// Режим «Зачем нужен?»: орган крупно + описание функции
+    /// Режим «Зачем нужен?»: интерактивная энциклопедия.
+    /// На силуэте все 6 органов; нажатие показывает название, иконку и объяснение.
     fn draw_why_mode(&mut self) {
         let ctx = self.ctx.clone();
-        let organ = &ORGANS[self.state.target_idx];
 
-        // Крупная векторная иконка органа на мягком круге
-        ctx.begin_path();
-        let _ = ctx.arc(CANVAS_W / 2.0, 250.0, 62.0, 0.0, std::f64::consts::PI * 2.0);
-        ctx.set_fill_style_str(organ.color);
-        ctx.fill();
-        ctx.set_stroke_style_str("#8d6e63");
-        ctx.set_line_width(3.0);
-        ctx.stroke();
-        // Иконка в 2.5 раза крупнее обычной
-        ctx.save();
-        let _ = ctx.translate(CANVAS_W / 2.0, 250.0);
-        let _ = ctx.scale(2.5, 2.5);
-        self.draw_organ_icon(organ.icon, 0.0, 0.0);
-        ctx.restore();
-
-        // Название
+        // Подсказка сверху
         ctx.set_fill_style_str("#37474f");
-        ctx.set_font("bold 28px Arial");
-        let nw = text_width(&ctx, organ.name);
-        let _ = ctx.fill_text(organ.name, (CANVAS_W - nw) / 2.0, 320.0);
+        ctx.set_font("bold 17px Arial");
+        let hint = "Нажми на любой орган!";
+        let hw = text_width(&ctx, hint);
+        let _ = ctx.fill_text(hint, (CANVAS_W - hw) / 2.0, 195.0);
 
-        // Плашка с описанием функции (простыми словами)
-        let func = organ.func;
-        ctx.set_font("bold 19px Arial");
-        let fw = text_width(&ctx, func);
-        let pad = 24.0;
-        let px = (CANVAS_W - fw) / 2.0 - pad;
-        let py = 360.0;
-        ctx.begin_path();
-        round_rect(&ctx, px, py, fw + pad * 2.0, 56.0, 14.0);
-        ctx.set_fill_style_str("#e8f5e9");
-        ctx.fill();
-        ctx.set_stroke_style_str("#66bb6a");
-        ctx.set_line_width(2.5);
-        ctx.stroke();
-        ctx.set_fill_style_str("#1b5e20");
-        let _ = ctx.fill_text(func, (CANVAS_W - fw) / 2.0, py + 36.0);
-
-        // Мини-силуэт с подсвеченным органом (для привязки «орган -> место»)
-        ctx.save();
-        let _ = ctx.translate(0.0, 60.0);
-        let _ = ctx.scale(0.55, 0.55);
         self.draw_silhouette();
-        ctx.restore();
 
-        // Кнопка «Дальше →» — следующий орган
-        let (bx, by, bw, bh) = next_button_rect();
+        // Все органы на своих местах; выбранный мягко подсвечен
+        for (i, organ) in ORGANS.iter().enumerate() {
+            let selected = self.state.selected_organ == Some(i);
+            if selected {
+                ctx.save();
+                let pulse = 0.8 + 0.2 * ((js_sys::Date::now() / 450.0) % std::f64::consts::PI).sin();
+                ctx.set_global_alpha(0.35 * pulse);
+                ctx.begin_path();
+                let _ = ctx.arc(organ.cx, organ.cy, organ.r + 10.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str("#ffd54f");
+                ctx.fill();
+                ctx.restore();
+            }
+            // Мягкий овал органа
+            ctx.begin_path();
+            let _ = ctx.ellipse(organ.cx, organ.cy, organ.r, organ.r * 0.82, 0.0, 0.0, std::f64::consts::PI * 2.0);
+            ctx.set_fill_style_str(organ.color);
+            ctx.fill();
+            ctx.set_stroke_style_str(if selected { "#f9a825" } else { "#8d6e63" });
+            ctx.set_line_width(if selected { 3.0 } else { 2.0 });
+            ctx.stroke();
+            self.draw_organ_icon(organ.icon, organ.cx, organ.cy);
+        }
+
+        // Большая спокойная плашка с описанием выбранного органа
+        let (px, py, pw, ph) = info_panel_rect();
         ctx.begin_path();
-        round_rect(&ctx, bx, by, bw, bh, 14.0);
-        ctx.set_fill_style_str("#43a047");
+        round_rect(&ctx, px, py, pw, ph, 16.0);
+        ctx.set_fill_style_str("#ffffff");
         ctx.fill();
-        ctx.set_stroke_style_str("#2e7d32");
+        ctx.set_stroke_style_str(if self.state.selected_organ.is_some() { "#66bb6a" } else { "#b0bec5" });
         ctx.set_line_width(2.5);
         ctx.stroke();
-        ctx.set_fill_style_str("#ffffff");
-        ctx.set_font("bold 19px Arial");
-        let label = "Дальше →";
-        let tw = text_width(&ctx, label);
-        let _ = ctx.fill_text(label, bx + (bw - tw) / 2.0, by + bh / 2.0 + 7.0);
+
+        match self.state.selected_organ {
+            None => {
+                // Пустое состояние: приглашение нажать на орган
+                ctx.set_fill_style_str("#78909c");
+                ctx.set_font("bold 16px Arial");
+                let t = "Выбери organ на человечке — и узнаешь, зачем он нужен!";
+                let tw = text_width(&ctx, t);
+                let _ = ctx.fill_text(t, px + (pw - tw) / 2.0, py + ph / 2.0 + 6.0);
+            }
+            Some(idx) => {
+                let organ = &ORGANS[idx];
+                // Крупная векторная иконка слева
+                ctx.save();
+                let _ = ctx.translate(px + 52.0, py + ph / 2.0);
+                let _ = ctx.scale(1.8, 1.8);
+                self.draw_organ_icon(organ.icon, 0.0, 0.0);
+                ctx.restore();
+                // Название
+                ctx.set_fill_style_str("#37474f");
+                ctx.set_font("bold 20px Arial");
+                let _ = ctx.fill_text(organ.name, px + 105.0, py + 34.0);
+                // Объяснение простыми словами (с переносом на две строки)
+                ctx.set_fill_style_str("#1b5e20");
+                ctx.set_font("bold 14px Arial");
+                let func = organ.func;
+                // Делим описание пополам по словам для аккуратного переноса
+                let words: Vec<&str> = func.split(' ').collect();
+                if text_width(&ctx, func) > pw - 120.0 {
+                    // Ищем точку переноса примерно посередине
+                    let mut split = words.len() / 2;
+                    for i in 1..words.len() {
+                        if text_width(&ctx, &words[..i].join(" ")) > (pw - 130.0) / 2.0 {
+                            split = i;
+                            break;
+                        }
+                    }
+                    let line1 = words[..split].join(" ");
+                    let line2 = words[split..].join(" ");
+                    let _ = ctx.fill_text(&line1, px + 105.0, py + 62.0);
+                    let _ = ctx.fill_text(&line2, px + 105.0, py + 84.0);
+                } else {
+                    let _ = ctx.fill_text(func, px + 105.0, py + 66.0);
+                }
+            }
+        }
     }
 
     fn draw_stars_row(&mut self) {
@@ -596,7 +679,7 @@ impl OrgansApp {
         }
         let start_x = CANVAS_W / 2.0 - (shown as f64 * 28.0) / 2.0 + 14.0;
         for i in 0..shown {
-            draw_star(&ctx, start_x + i as f64 * 28.0, 760.0, 9.0);
+            draw_star(&ctx, start_x + i as f64 * 28.0, 795.0, 9.0);
         }
     }
 
@@ -608,9 +691,9 @@ impl OrgansApp {
             } else {
                 "#e65100"
             });
-            ctx.set_font("bold 22px Arial");
+            ctx.set_font("bold 20px Arial");
             let mw = text_width(&ctx, msg);
-            let _ = ctx.fill_text(msg, (CANVAS_W - mw) / 2.0, 730.0);
+            let _ = ctx.fill_text(msg, (CANVAS_W - mw) / 2.0, 775.0);
         }
     }
 
@@ -637,6 +720,8 @@ impl OrgansApp {
                     self.state.mode = *m;
                     self.state.wrong_streak = 0;
                     self.state.hint_active = false;
+                    self.drag_card = None;
+                    self.selected_card = None;
                     self.new_round();
                 }
                 return;
@@ -645,42 +730,79 @@ impl OrgansApp {
 
         match self.state.mode {
             SubMode::Where => {
-                // Карточки-названия внизу
-                let cbw = 118.0;
-                let cbh = 52.0;
-                let cgap = 16.0;
-                let ctotal = cbw * 3.0 + cgap * 2.0;
-                let cstart_x = (CANVAS_W - ctotal) / 2.0;
+                // Карточки на зелёной панели: начало перетаскивания или выбор тапом
                 for i in 0..3 {
-                    let bx = cstart_x + i as f64 * (cbw + cgap);
-                    if point_in_rect(x, y, bx, 640.0, cbw, cbh) {
+                    let (bx, by, bw2, bh2) = card_rect(i);
+                    if point_in_rect(x, y, bx, by, bw2, bh2) {
                         self.btn_press[i] = 1.0;
-                        self.tap_card(i);
+                        self.drag_card = Some(i);
+                        self.drag_x = x;
+                        self.drag_y = y;
                         return;
                     }
                 }
-                // Орган на силуэте: тап по зоне органа
-                for (i, organ) in ORGANS.iter().enumerate() {
-                    let dist = ((x - organ.cx).powi(2) + (y - organ.cy).powi(2)).sqrt();
-                    if dist <= organ.r + 8.0 {
-                        self.tap_organ(i);
-                        return;
+                // Тап по силуэту: если карточка выбрана тапом — проверяем organ
+                if let Some(card) = self.selected_card {
+                    for (i, organ) in ORGANS.iter().enumerate() {
+                        let dist = ((x - organ.cx).powi(2) + (y - organ.cy).powi(2)).sqrt();
+                        if dist <= organ.r + 14.0 {
+                            if i == self.state.target_idx && self.state.card_idxs[card] == self.state.target_idx {
+                                self.on_success();
+                            } else {
+                                self.on_wrong();
+                            }
+                            self.selected_card = None;
+                            return;
+                        }
                     }
                 }
             }
             SubMode::Why => {
-                // Кнопка «Дальше →» — следующий орган
-                let (bx, by, bw2, bh2) = next_button_rect();
-                if point_in_rect(x, y, bx, by, bw2, bh2) {
-                    self.new_round();
-                    return;
+                // Нажатие на орган силуэта — показать информацию о нём
+                for (i, organ) in ORGANS.iter().enumerate() {
+                    let dist = ((x - organ.cx).powi(2) + (y - organ.cy).powi(2)).sqrt();
+                    if dist <= organ.r + 10.0 {
+                        self.state.selected_organ = Some(i);
+                        return;
+                    }
                 }
             }
         }
     }
 
-    pub fn on_mouse_move(&mut self, _x: f64, _y: f64) {}
-    pub fn on_mouse_up(&mut self) {}
+    pub fn on_mouse_move(&mut self, x: f64, y: f64) {
+        if self.drag_card.is_some() {
+            self.drag_x = x;
+            self.drag_y = y;
+        }
+    }
+
+    pub fn on_mouse_up(&mut self) {
+        if let Some(card) = self.drag_card {
+            let organ_idx = self.state.card_idxs[card];
+            // Проверка: отпущен рядом с правильным слотом?
+            let target = &ORGANS[self.state.target_idx];
+            let dist = ((self.drag_x - target.cx).powi(2) + (self.drag_y - target.cy).powi(2)).sqrt();
+            if organ_idx == self.state.target_idx && dist < 55.0 {
+                // Орган мягко встаёт на место — успех
+                self.on_success();
+                self.new_round();
+            } else if dist < 55.0 {
+                // Отпущен рядом с неправильным слотом
+                self.on_wrong();
+            } else {
+                // Отпущен мимо силуэта: если это был короткий тап — выбираем карточку
+                let (bx, by, bw, bh) = card_rect(card);
+                if self.drag_x >= bx && self.drag_x <= bx + bw && self.drag_y >= by && self.drag_y <= by + bh {
+                    // Тап по карточке: выделяем её для сценария «тап по человечку»
+                    self.selected_card = Some(card);
+                } else {
+                    self.selected_card = None;
+                }
+            }
+            self.drag_card = None;
+        }
+    }
 
     /// Кадр: анимации + отрисовка
     pub fn tick_with(&mut self, shared: &mut crate::SharedRef) {
@@ -726,7 +848,22 @@ fn menu_button_rect() -> (f64, f64, f64, f64) {
     (8.0, 12.0, 76.0, 42.0)
 }
 
-/// Кнопка «Дальше →» в режиме «Зачем нужен?»
-fn next_button_rect() -> (f64, f64, f64, f64) {
-    (135.0, 700.0, 150.0, 52.0)
+/// Зелёная панель с карточками органов внизу (режим «Где находится?»)
+fn cards_panel_rect() -> (f64, f64, f64, f64) {
+    (14.0, 630.0, 392.0, 120.0)
+}
+
+/// Прямоугольник карточки органа i на панели
+fn card_rect(i: usize) -> (f64, f64, f64, f64) {
+    let bw = 116.0;
+    let bh = 96.0;
+    let gap = 18.0;
+    let total = bw * 3.0 + gap * 2.0;
+    let start_x = (CANVAS_W - total) / 2.0;
+    (start_x + i as f64 * (bw + gap), 642.0, bw, bh)
+}
+
+/// Плашка с описанием органа в режиме «Зачем нужен?»
+fn info_panel_rect() -> (f64, f64, f64, f64) {
+    (18.0, 630.0, 384.0, 110.0)
 }

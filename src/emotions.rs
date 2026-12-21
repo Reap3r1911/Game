@@ -102,25 +102,27 @@ const EMOTION_SCENES: [EmotionScene; 6] = [
     },
 ];
 
-/// Сценарий «Что поможет?»: ситуация + три действия
-/// (правильное — первое в actions; порядок перемешивается в State)
+/// Сценарий «Что поможет?»: ситуация + три действия.
+/// Первое действие (`actions[0]`) — спокойный и полезный способ справиться;
+/// два других (`actions[1]`, `actions[2]`) — неподходящие импульсивные
+/// реакции. Порядок перемешивается в State; правильный — исходный 0-й.
 struct HelpScene {
     /// Ситуация («Если я злюсь»)
     situation: &'static str,
     /// Эмодзи эмоции крупно на карточке задания
     icon: &'static str,
-    /// Три действия; правильное — первое
+    /// Три действия; правильное (спокойное) — первое
     actions: [OptionCard; 3],
 }
 
-const HELP_SCENES: [HelpScene; 4] = [
+const HELP_SCENES: [HelpScene; 6] = [
     HelpScene {
         situation: "Если я злюсь",
         icon: "😠",
         actions: [
             OptionCard { emoji: "🌬️", name: "Глубоко подышать" },
-            OptionCard { emoji: "🧘", name: "Посидеть тихо" },
-            OptionCard { emoji: "💧", name: "Попить воды" },
+            OptionCard { emoji: "📢", name: "Громко кричать" },
+            OptionCard { emoji: "✊", name: "Стучать по столу" },
         ],
     },
     HelpScene {
@@ -128,26 +130,44 @@ const HELP_SCENES: [HelpScene; 4] = [
         icon: "😢",
         actions: [
             OptionCard { emoji: "🧸", name: "Обнять игрушку" },
-            OptionCard { emoji: "💧", name: "Попить воды" },
-            OptionCard { emoji: "🎵", name: "Послушать тихую музыку" },
+            OptionCard { emoji: "💥", name: "Ломать игрушки" },
+            OptionCard { emoji: "😠", name: "Злиться на всех" },
         ],
     },
     HelpScene {
         situation: "Если мне страшно",
         icon: "😨",
         actions: [
-            OptionCard { emoji: "🧑", name: "Позвать взрослого" },
-            OptionCard { emoji: "👐", name: "Обнять игрушку" },
-            OptionCard { emoji: "🙉", name: "Закрыть уши" },
+            OptionCard { emoji: "🤝", name: "Позвать взрослого" },
+            OptionCard { emoji: "🏃", name: "Убежать одному" },
+            OptionCard { emoji: "🙈", name: "Прятаться в шкафу" },
         ],
     },
     HelpScene {
-        situation: "Если я расстроен",
-        icon: "😞",
+        situation: "Если я устал",
+        icon: "😫",
         actions: [
-            OptionCard { emoji: "💬", name: "Рассказать маме" },
             OptionCard { emoji: "🧘", name: "Посидеть тихо" },
-            OptionCard { emoji: "💧", name: "Попить воды" },
+            OptionCard { emoji: "🔊", name: "Громко шуметь" },
+            OptionCard { emoji: "🧸", name: "Бросать вещи" },
+        ],
+    },
+    HelpScene {
+        situation: "Если громкий шум",
+        icon: "🙉",
+        actions: [
+            OptionCard { emoji: "🎧", name: "Закрыть уши" },
+            OptionCard { emoji: "🗣️", name: "Кричать в ответ" },
+            OptionCard { emoji: "😤", name: "Толкать других" },
+        ],
+    },
+    HelpScene {
+        situation: "Если не получается",
+        icon: "😤",
+        actions: [
+            OptionCard { emoji: "🙋", name: "Попросить помощи" },
+            OptionCard { emoji: "🧩", name: "Сломать деталь" },
+            OptionCard { emoji: "💢", name: "Кричать и злиться" },
         ],
     },
 ];
@@ -312,8 +332,7 @@ impl EmotionsApp {
         self.state.hint_active = false;
         self.score_bump_requested = true;
         if self.state.mode == Mode::WhatHelps {
-            // «Что поможет?»: ЛЮБОЙ из трёх спокойных способов — верный выбор
-            // (ребёнок выбирает подходящий именно ему способ успокоиться)
+            // «Что поможет?»: верный — спокойный полезный способ справиться
             self.set_message("Отличный способ! ⭐");
             if self.state.score > 0 && self.state.score % 5 == 0 {
                 crate::common::speak("Ура! Пять звёзд! Отличный способ!", Self::sound_on());
@@ -339,20 +358,30 @@ impl EmotionsApp {
         self.state.wrong_streak += 1;
         if self.state.wrong_streak >= 2 {
             self.state.hint_active = true;
-            self.set_message("Смотри на зелёную карточку!");
-            crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
+            if self.state.mode == Mode::WhatHelps {
+                self.set_message("Попробуй другой способ");
+                crate::common::speak("Попробуй другой способ", Self::sound_on());
+            } else {
+                self.set_message("Смотри на зелёную карточку!");
+                crate::common::speak("Смотри на зелёную подсказку", Self::sound_on());
+            }
         } else {
-            self.set_message("Попробуй ещё раз!");
-            crate::common::speak("Попробуй ещё раз", Self::sound_on());
+            if self.state.mode == Mode::WhatHelps {
+                self.set_message("Попробуй другой способ");
+                crate::common::speak("Попробуй другой способ", Self::sound_on());
+            } else {
+                self.set_message("Попробуй ещё раз!");
+                crate::common::speak("Попробуй ещё раз", Self::sound_on());
+            }
         }
     }
 
     /// Проверка нажатого варианта (позиция в перемешанном порядке).
-    /// Режим «Какая эмоция?» — единственный правильный ответ; режим
-    /// «Что поможет?» — ЛЮБОЙ из трёх спокойных способов саморегуляции
-    /// засчитывается как верный выбор (все три полезны ребёнку с РАС).
-    fn check_option(&mut self, pos: usize) {
-        if self.state.mode == Mode::WhatHelps || pos == self.correct_pos() {
+    /// Строгая проверка единственного правильного ответа в обоих режимах:
+    /// «Какая эмоция?» и «Что поможет?» (в «Что поможет?» правильный —
+    /// спокойный полезный способ; импульсивные реакции — неверны).
+    fn check_option(&mut self, idx: usize) {
+        if idx == self.correct_pos() {
             self.on_success();
         } else {
             self.on_wrong();

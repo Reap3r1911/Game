@@ -364,33 +364,36 @@ impl ColorsApp {
                 let _ = ctx.fill_text(q, (CANVAS_W - qw) / 2.0, 440.0);
             }
             SubLevel::Mixing => {
-                // Два полупрозрачных круга + знак «+» и «= ?»
-                // Радиус 50 и координаты 128/272 — знак «+» не наезжает на края кругов
+                // Два полупрозрачных круга + знак «+» и «= ?», расставлены
+                // по горизонтали с учётом ширины текста (text_width)
                 let cy = 300.0;
-                let r = 50.0;
+                let r = 44.0;
                 ctx.save();
                 ctx.set_global_alpha(0.75);
                 ctx.begin_path();
-                let _ = ctx.arc(128.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(112.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(self.state.mix_a);
                 ctx.fill();
                 ctx.restore();
 
+                // Знак «+» строго по центру между кругами (112+r .. 256-r)
                 ctx.set_fill_style_str("#37474f");
                 ctx.set_font("bold 40px Arial");
-                let _ = ctx.fill_text("+", 200.0, cy + 14.0);
+                let plus_w = text_width(&ctx, "+");
+                let _ = ctx.fill_text("+", 184.0 - plus_w / 2.0, cy + 14.0);
 
                 ctx.save();
                 ctx.set_global_alpha(0.75);
                 ctx.begin_path();
-                let _ = ctx.arc(272.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                let _ = ctx.arc(256.0, cy, r, 0.0, std::f64::consts::PI * 2.0);
                 ctx.set_fill_style_str(self.state.mix_b);
                 ctx.fill();
                 ctx.restore();
 
+                // Знак «= ?» с отступом от правого края экрана
                 ctx.set_fill_style_str("#37474f");
                 ctx.set_font("bold 40px Arial");
-                let _ = ctx.fill_text("= ?", 342.0, cy + 14.0);
+                let _ = ctx.fill_text("= ?", 316.0, cy + 14.0);
 
                 ctx.set_fill_style_str("#37474f");
                 ctx.set_font("bold 18px Arial");

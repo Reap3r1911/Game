@@ -37,12 +37,12 @@ enum IconKind {
 }
 
 const ORGANS: [Organ; 6] = [
-    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 246.0, r: 30.0, color: "#f8bbd0" },
-    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 346.0, r: 34.0, color: "#b3e5fc" },
-    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 222.0, cy: 362.0, r: 24.0, color: "#ef9a9a" },
-    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 182.0, cy: 412.0, r: 26.0, color: "#ce93d8" },
-    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 236.0, cy: 414.0, r: 28.0, color: "#ffcc80" },
-    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 462.0, r: 26.0, color: "#a5d6a7" },
+    Organ { name: "Мозг", icon: IconKind::Brain, func: "Помогает думать, учиться и управлять телом", cx: 210.0, cy: 244.0, r: 28.0, color: "#f8bbd0" },
+    Organ { name: "Лёгкие", icon: IconKind::Lungs, func: "Помогают нам дышать свежим воздухом", cx: 210.0, cy: 328.0, r: 30.0, color: "#b3e5fc" },
+    Organ { name: "Сердце", icon: IconKind::Heart, func: "Качает кровь по всему телу, как моторчик", cx: 218.0, cy: 372.0, r: 21.0, color: "#ef9a9a" },
+    Organ { name: "Печень", icon: IconKind::Liver, func: "Очищает организм от всего лишнего", cx: 180.0, cy: 418.0, r: 23.0, color: "#ce93d8" },
+    Organ { name: "Желудок", icon: IconKind::Stomach, func: "Переваривает еду, чтобы у нас были силы", cx: 236.0, cy: 420.0, r: 24.0, color: "#ffcc80" },
+    Organ { name: "Почки", icon: IconKind::Kidneys, func: "Фильтруют воду и поддерживают баланс в теле", cx: 210.0, cy: 468.0, r: 24.0, color: "#a5d6a7" },
 ];
 
 /// Режим внутри раздела
@@ -390,7 +390,7 @@ impl OrgansApp {
             // Подсветка правильного слота: при перетаскивании рядом или подсказка
             let near = if let Some(card) = self.drag_card {
                 let dist = ((self.drag_x - organ.cx).powi(2) + (self.drag_y - organ.cy).powi(2)).sqrt();
-                is_target && self.state.card_idxs[card] == self.state.target_idx && dist < 55.0
+                is_target && self.state.card_idxs[card] == self.state.target_idx && dist < 42.0
             } else {
                 false
             };
@@ -427,6 +427,15 @@ impl OrgansApp {
                 ctx.begin_path();
                 let _ = ctx.ellipse(26.0, 0.0, 18.0, 24.0, -0.15, 0.0, std::f64::consts::PI * 2.0);
                 ctx.stroke();
+            } else if organ.icon == IconKind::Lungs {
+                // Лёгкие: два отдельных вертикальных овала по бокам груди —
+                // по центру остаётся свободное место для сердца
+                ctx.begin_path();
+                let _ = ctx.ellipse(-24.0, 0.0, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                ctx.begin_path();
+                let _ = ctx.ellipse(24.0, 0.0, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
             } else {
                 ctx.begin_path();
                 let _ = ctx.ellipse(0.0, 0.0, organ.r, organ.r * 0.82, 0.0, 0.0, std::f64::consts::PI * 2.0);
@@ -437,6 +446,10 @@ impl OrgansApp {
             if organ.icon == IconKind::Kidneys {
                 self.draw_organ_icon(organ.icon, -26.0, 0.0);
                 self.draw_organ_icon(organ.icon, 26.0, 0.0);
+            } else if organ.icon == IconKind::Lungs {
+                // По одной доле лёгкого в каждом овале
+                self.draw_lung_lobe(-24.0, 0.0);
+                self.draw_lung_lobe(24.0, 0.0);
             } else {
                 self.draw_organ_icon(organ.icon, 0.0, 0.0);
             }
@@ -446,6 +459,27 @@ impl OrgansApp {
 
     /// Векторные иконки органов средствами canvas: одинаково красиво
     /// отображаются на iPhone, Android и ПК (эмодзи 🫁🟤🟥 не поддерживаются)
+    /// Одна доля лёгкого (для режима с двумя отдельными овалами лёгких):
+    /// рисуется внутри каждого овала, по центру груди остаётся место для сердца
+    fn draw_lung_lobe(&self, cx: f64, cy: f64) {
+        let ctx = self.ctx.clone();
+        ctx.save();
+        let _ = ctx.translate(cx, cy);
+        // Доля лёгкого — мягкий розовый овал с трахеей-ветвью
+        ctx.set_fill_style_str("#f48fb1");
+        ctx.begin_path();
+        let _ = ctx.ellipse(0.0, 2.0, 9.0, 15.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+        ctx.fill();
+        // Ветвь трахеи
+        ctx.set_stroke_style_str("#ad1457");
+        ctx.set_line_width(2.0);
+        ctx.begin_path();
+        ctx.move_to(0.0, -14.0);
+        ctx.line_to(0.0, -6.0);
+        ctx.stroke();
+        ctx.restore();
+    }
+
     fn draw_organ_icon(&self, kind: IconKind, cx: f64, cy: f64) {
         let ctx = self.ctx.clone();
         ctx.save();
@@ -670,7 +704,7 @@ impl OrgansApp {
                 ctx.fill();
                 ctx.restore();
             }
-            // Мягкий овал органа (почки — два овала по бокам поясницы)
+            // Мягкий овал органа (почки и лёгкие — два овала по бокам)
             if organ.icon == IconKind::Kidneys {
                 ctx.begin_path();
                 let _ = ctx.ellipse(organ.cx - 26.0, organ.cy, 18.0, 24.0, 0.15, 0.0, std::f64::consts::PI * 2.0);
@@ -688,6 +722,25 @@ impl OrgansApp {
                 ctx.stroke();
                 self.draw_organ_icon(organ.icon, organ.cx - 26.0, organ.cy);
                 self.draw_organ_icon(organ.icon, organ.cx + 26.0, organ.cy);
+            } else if organ.icon == IconKind::Lungs {
+                // Лёгкие: два отдельных вертикальных овала — сердце не наезжает
+                ctx.begin_path();
+                let _ = ctx.ellipse(organ.cx - 24.0, organ.cy, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str(organ.color);
+                ctx.fill();
+                ctx.set_stroke_style_str(if selected { "#f9a825" } else { "#8d6e63" });
+                ctx.set_line_width(if selected { 3.0 } else { 2.0 });
+                ctx.stroke();
+                ctx.begin_path();
+                let _ = ctx.ellipse(organ.cx + 24.0, organ.cy, 16.0, 24.0, 0.0, 0.0, std::f64::consts::PI * 2.0);
+                ctx.set_fill_style_str(organ.color);
+                ctx.fill();
+                ctx.set_stroke_style_str(if selected { "#f9a825" } else { "#8d6e63" });
+                ctx.set_line_width(if selected { 3.0 } else { 2.0 });
+                ctx.stroke();
+                // По одной доле лёгкого внутри каждого овала
+                self.draw_lung_lobe(organ.cx - 24.0, organ.cy);
+                self.draw_lung_lobe(organ.cx + 24.0, organ.cy);
             } else {
                 ctx.begin_path();
                 let _ = ctx.ellipse(organ.cx, organ.cy, organ.r, organ.r * 0.82, 0.0, 0.0, std::f64::consts::PI * 2.0);
@@ -715,9 +768,12 @@ impl OrgansApp {
                 // Пустое состояние: приглашение нажать на орган
                 ctx.set_fill_style_str("#78909c");
                 ctx.set_font("bold 16px Arial");
-                let t = "Нажми на любой орган на человечке — и узнаешь, зачем он нужен!";
-                let tw = text_width(&ctx, t);
-                let _ = ctx.fill_text(t, px + (pw - tw) / 2.0, py + ph / 2.0 + 6.0);
+                let t1 = "Нажми на любой орган на человечке,";
+                let t2 = "и узнаешь, зачем он нужен!";
+                let tw1 = text_width(&ctx, t1);
+                let tw2 = text_width(&ctx, t2);
+                let _ = ctx.fill_text(t1, px + (pw - tw1) / 2.0, py + ph / 2.0 - 6.0);
+                let _ = ctx.fill_text(t2, px + (pw - tw2) / 2.0, py + ph / 2.0 + 20.0);
             }
             Some(idx) => {
                 let organ = &ORGANS[idx];
@@ -831,7 +887,7 @@ impl OrgansApp {
                 if let Some(card) = self.selected_card {
                     for (i, organ) in ORGANS.iter().enumerate() {
                         let dist = ((x - organ.cx).powi(2) + (y - organ.cy).powi(2)).sqrt();
-                        if dist <= organ.r + 14.0 {
+                        if dist <= 42.0 {
                             if i == self.state.target_idx && self.state.card_idxs[card] == self.state.target_idx {
                                 self.on_success();
                             } else {
@@ -847,7 +903,7 @@ impl OrgansApp {
                 // Нажатие на орган силуэта — показать информацию о нём
                 for (i, organ) in ORGANS.iter().enumerate() {
                     let dist = ((x - organ.cx).powi(2) + (y - organ.cy).powi(2)).sqrt();
-                    if dist <= organ.r + 10.0 {
+                    if dist <= 42.0 {
                         self.state.selected_organ = Some(i);
                         return;
                     }
@@ -869,11 +925,11 @@ impl OrgansApp {
             // Проверка: отпущен рядом с правильным слотом?
             let target = &ORGANS[self.state.target_idx];
             let dist = ((self.drag_x - target.cx).powi(2) + (self.drag_y - target.cy).powi(2)).sqrt();
-            if organ_idx == self.state.target_idx && dist < 55.0 {
+            if organ_idx == self.state.target_idx && dist < 42.0 {
                 // Орган мягко встаёт на место — успех
                 self.on_success();
                 self.new_round();
-            } else if dist < 55.0 {
+            } else if dist < 42.0 {
                 // Отпущен рядом с неправильным слотом
                 self.on_wrong();
             } else {

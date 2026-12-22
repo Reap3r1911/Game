@@ -34,6 +34,9 @@ struct SideCard {
     /// Подпись под визуализацией («Большой», «Маленький»)
     label: &'static str,
     viz: Viz,
+    /// Явный признак «мажора» пары (true — «Большой»/«Много», false —
+    /// «Маленький»/«Мало») — для отрисовки Size/Count без проверки подстрок
+    is_major: bool,
     /// Для Size/Count: эмодзи предмета или россыпи
     emoji: &'static str,
     /// Для Pair: два контрастных эмодзи (верх/низ)
@@ -51,93 +54,93 @@ struct Pair {
 const PAIRS: [Pair; 18] = [
     // 1. Большой / Маленький — один предмет, разный размер
     Pair {
-        left: SideCard { question: "Где большой?", label: "Большой", viz: Viz::Size, emoji: "🐘", emoji2: "" },
-        right: SideCard { question: "Где маленький?", label: "Маленький", viz: Viz::Size, emoji: "🐘", emoji2: "" },
+        left: SideCard { question: "Где большой?", label: "Большой", viz: Viz::Size, is_major: true, emoji: "🐘", emoji2: "" },
+        right: SideCard { question: "Где маленький?", label: "Маленький", viz: Viz::Size, is_major: false, emoji: "🐘", emoji2: "" },
     },
     // 2. Много / Мало — россыпь против одного
     Pair {
-        left: SideCard { question: "Где много?", label: "Много", viz: Viz::Count, emoji: "🍎", emoji2: "" },
-        right: SideCard { question: "Где мало?", label: "Мало", viz: Viz::Count, emoji: "🍎", emoji2: "" },
+        left: SideCard { question: "Где много?", label: "Много", viz: Viz::Count, is_major: true, emoji: "🍎", emoji2: "" },
+        right: SideCard { question: "Где мало?", label: "Мало", viz: Viz::Count, is_major: false, emoji: "🍎", emoji2: "" },
     },
     // 3. Чистый / Грязный
     Pair {
-        left: SideCard { question: "Где чистый?", label: "Чистый", viz: Viz::Pair, emoji: "🧼", emoji2: "✨" },
-        right: SideCard { question: "Где грязный?", label: "Грязный", viz: Viz::Pair, emoji: "🐖", emoji2: "💩" },
+        left: SideCard { question: "Где чистый?", label: "Чистый", viz: Viz::Pair, is_major: false, emoji: "🧼", emoji2: "✨" },
+        right: SideCard { question: "Где грязный?", label: "Грязный", viz: Viz::Pair, is_major: false, emoji: "🐖", emoji2: "💩" },
     },
     // 4. Горячий / Холодный
     Pair {
-        left: SideCard { question: "Где горячий?", label: "Горячий", viz: Viz::Pair, emoji: "☕", emoji2: "🔥" },
-        right: SideCard { question: "Где холодный?", label: "Холодный", viz: Viz::Pair, emoji: "🧊", emoji2: "⛄" },
+        left: SideCard { question: "Где горячий?", label: "Горячий", viz: Viz::Pair, is_major: false, emoji: "☕", emoji2: "🔥" },
+        right: SideCard { question: "Где холодный?", label: "Холодный", viz: Viz::Pair, is_major: false, emoji: "🧊", emoji2: "⛄" },
     },
     // 5. День / Ночь
     Pair {
-        left: SideCard { question: "Где день?", label: "День", viz: Viz::Pair, emoji: "☀️", emoji2: "🌻" },
-        right: SideCard { question: "Где ночь?", label: "Ночь", viz: Viz::Pair, emoji: "🌙", emoji2: "⭐" },
+        left: SideCard { question: "Где день?", label: "День", viz: Viz::Pair, is_major: false, emoji: "☀️", emoji2: "🌻" },
+        right: SideCard { question: "Где ночь?", label: "Ночь", viz: Viz::Pair, is_major: false, emoji: "🌙", emoji2: "⭐" },
     },
     // 6. Пустой / Полный
     Pair {
-        left: SideCard { question: "Где пустой?", label: "Пустой", viz: Viz::Pair, emoji: "🫙", emoji2: "🕳️" },
-        right: SideCard { question: "Где полный?", label: "Полный", viz: Viz::Pair, emoji: "🍯", emoji2: "🎁" },
+        left: SideCard { question: "Где пустой?", label: "Пустой", viz: Viz::Pair, is_major: false, emoji: "🫙", emoji2: "🕳️" },
+        right: SideCard { question: "Где полный?", label: "Полный", viz: Viz::Pair, is_major: false, emoji: "🍯", emoji2: "🎁" },
     },
     // 7. Весёлый / Грустный
     Pair {
-        left: SideCard { question: "Где весёлый?", label: "Весёлый", viz: Viz::Pair, emoji: "😄", emoji2: "🎉" },
-        right: SideCard { question: "Где грустный?", label: "Грустный", viz: Viz::Pair, emoji: "😢", emoji2: "🌧️" },
+        left: SideCard { question: "Где весёлый?", label: "Весёлый", viz: Viz::Pair, is_major: false, emoji: "😄", emoji2: "🎉" },
+        right: SideCard { question: "Где грустный?", label: "Грустный", viz: Viz::Pair, is_major: false, emoji: "😢", emoji2: "🌧️" },
     },
     // 8. Быстрый / Медленный
     Pair {
-        left: SideCard { question: "Где быстрый?", label: "Быстрый", viz: Viz::Pair, emoji: "🚀", emoji2: "🐆" },
-        right: SideCard { question: "Где медленный?", label: "Медленный", viz: Viz::Pair, emoji: "🐢", emoji2: "🦥" },
+        left: SideCard { question: "Где быстрый?", label: "Быстрый", viz: Viz::Pair, is_major: false, emoji: "🚀", emoji2: "🐆" },
+        right: SideCard { question: "Где медленный?", label: "Медленный", viz: Viz::Pair, is_major: false, emoji: "🐢", emoji2: "🦥" },
     },
     // 9. Внутри / Снаружи
     Pair {
-        left: SideCard { question: "Где внутри?", label: "Внутри", viz: Viz::Pair, emoji: "🏠", emoji2: "🧸" },
-        right: SideCard { question: "Где снаружи?", label: "Снаружи", viz: Viz::Pair, emoji: "🌳", emoji2: "🚲" },
+        left: SideCard { question: "Где внутри?", label: "Внутри", viz: Viz::Pair, is_major: false, emoji: "🏠", emoji2: "🧸" },
+        right: SideCard { question: "Где снаружи?", label: "Снаружи", viz: Viz::Pair, is_major: false, emoji: "🌳", emoji2: "🚲" },
     },
     // 10. Высоко / Низко
     Pair {
-        left: SideCard { question: "Где высоко?", label: "Высоко", viz: Viz::Pair, emoji: "🦒", emoji2: "☁️" },
-        right: SideCard { question: "Где низко?", label: "Низко", viz: Viz::Pair, emoji: "🐁", emoji2: "🕳️" },
+        left: SideCard { question: "Где высоко?", label: "Высоко", viz: Viz::Pair, is_major: false, emoji: "🦒", emoji2: "☁️" },
+        right: SideCard { question: "Где низко?", label: "Низко", viz: Viz::Pair, is_major: false, emoji: "🐁", emoji2: "🕳️" },
     },
     // 11. Большой мяч / Маленький мяч (другой предмет)
     Pair {
-        left: SideCard { question: "Где большой мяч?", label: "Большой", viz: Viz::Size, emoji: "⚽", emoji2: "" },
-        right: SideCard { question: "Где маленький мяч?", label: "Маленький", viz: Viz::Size, emoji: "⚽", emoji2: "" },
+        left: SideCard { question: "Где большой мяч?", label: "Большой", viz: Viz::Size, is_major: true, emoji: "⚽", emoji2: "" },
+        right: SideCard { question: "Где маленький мяч?", label: "Маленький", viz: Viz::Size, is_major: false, emoji: "⚽", emoji2: "" },
     },
     // 12. Много звёзд / Мало звёзд
     Pair {
-        left: SideCard { question: "Где много звёзд?", label: "Много", viz: Viz::Count, emoji: "⭐", emoji2: "" },
-        right: SideCard { question: "Где мало звёзд?", label: "Мало", viz: Viz::Count, emoji: "⭐", emoji2: "" },
+        left: SideCard { question: "Где много звёзд?", label: "Много", viz: Viz::Count, is_major: true, emoji: "⭐", emoji2: "" },
+        right: SideCard { question: "Где мало звёзд?", label: "Мало", viz: Viz::Count, is_major: false, emoji: "⭐", emoji2: "" },
     },
     // 13. Длинный / Короткий
     Pair {
-        left: SideCard { question: "Где длинный?", label: "Длинный", viz: Viz::Pair, emoji: "🐍", emoji2: "🚂" },
-        right: SideCard { question: "Где короткий?", label: "Короткий", viz: Viz::Pair, emoji: "🐛", emoji2: "🖍️" },
+        left: SideCard { question: "Где длинный?", label: "Длинный", viz: Viz::Pair, is_major: false, emoji: "🐍", emoji2: "🚂" },
+        right: SideCard { question: "Где короткий?", label: "Короткий", viz: Viz::Pair, is_major: false, emoji: "🐛", emoji2: "🖍️" },
     },
     // 14. Сильный / Слабый
     Pair {
-        left: SideCard { question: "Где сильный?", label: "Сильный", viz: Viz::Pair, emoji: "💪", emoji2: "🦍" },
-        right: SideCard { question: "Где слабый?", label: "Слабый", viz: Viz::Pair, emoji: "🐣", emoji2: "🪶" },
+        left: SideCard { question: "Где сильный?", label: "Сильный", viz: Viz::Pair, is_major: false, emoji: "💪", emoji2: "🦍" },
+        right: SideCard { question: "Где слабый?", label: "Слабый", viz: Viz::Pair, is_major: false, emoji: "🐣", emoji2: "🪶" },
     },
     // 15. Тёплый / Прохладный
     Pair {
-        left: SideCard { question: "Где тёплый?", label: "Тёплый", viz: Viz::Pair, emoji: "🧣", emoji2: "☀️" },
-        right: SideCard { question: "Где прохладный?", label: "Прохладный", viz: Viz::Pair, emoji: "🍦", emoji2: "❄️" },
+        left: SideCard { question: "Где тёплый?", label: "Тёплый", viz: Viz::Pair, is_major: false, emoji: "🧣", emoji2: "☀️" },
+        right: SideCard { question: "Где прохладный?", label: "Прохладный", viz: Viz::Pair, is_major: false, emoji: "🍦", emoji2: "❄️" },
     },
     // 16. Светлый / Тёмный
     Pair {
-        left: SideCard { question: "Где светлый?", label: "Светлый", viz: Viz::Pair, emoji: "💡", emoji2: "🌞" },
-        right: SideCard { question: "Где тёмный?", label: "Тёмный", viz: Viz::Pair, emoji: "🌑", emoji2: "🦇" },
+        left: SideCard { question: "Где светлый?", label: "Светлый", viz: Viz::Pair, is_major: false, emoji: "💡", emoji2: "🌞" },
+        right: SideCard { question: "Где тёмный?", label: "Тёмный", viz: Viz::Pair, is_major: false, emoji: "🌑", emoji2: "🦇" },
     },
     // 17. Много / Мало конфет
     Pair {
-        left: SideCard { question: "Где много конфет?", label: "Много", viz: Viz::Count, emoji: "🍬", emoji2: "" },
-        right: SideCard { question: "Где мало конфет?", label: "Мало", viz: Viz::Count, emoji: "🍬", emoji2: "" },
+        left: SideCard { question: "Где много конфет?", label: "Много", viz: Viz::Count, is_major: true, emoji: "🍬", emoji2: "" },
+        right: SideCard { question: "Где мало конфет?", label: "Мало", viz: Viz::Count, is_major: false, emoji: "🍬", emoji2: "" },
     },
     // 18. Большой дом / Маленький дом
     Pair {
-        left: SideCard { question: "Где большой дом?", label: "Большой", viz: Viz::Size, emoji: "🏰", emoji2: "" },
-        right: SideCard { question: "Где маленький дом?", label: "Маленький", viz: Viz::Size, emoji: "🏠", emoji2: "" },
+        left: SideCard { question: "Где большой дом?", label: "Большой", viz: Viz::Size, is_major: true, emoji: "🏰", emoji2: "" },
+        right: SideCard { question: "Где маленький дом?", label: "Маленький", viz: Viz::Size, is_major: false, emoji: "🏠", emoji2: "" },
     },
 ];
 
@@ -451,16 +454,14 @@ impl ConceptsApp {
             match card.viz {
                 Viz::Size => {
                     // Один предмет: крупно (96px) или мелко (38px)
-                    let big = card.label.contains("ольшой") || card.label.contains("ного");
-                    let size = if big { 96.0 } else { 38.0 };
+                    let size = if card.is_major { 96.0 } else { 38.0 };
                     ctx.set_font(&format!("{}px {}", size as u32, EMOJI_FONT));
                     let tw = text_width(&ctx, card.emoji);
                     let _ = ctx.fill_text(card.emoji, -tw / 2.0, size / 2.0 - 10.0);
                 }
                 Viz::Count => {
                     // Россыпь из 6–7 эмодзи (много) или один эмодзи (мало)
-                    let many = card.label.contains("ного") || card.label.contains("ольшой");
-                    if many {
+                    if card.is_major {
                         // Россыпь 7 эмодзи в две строки
                         ctx.set_font(&format!("30px {}", EMOJI_FONT));
                         let positions: [(f64, f64); 7] = [

@@ -442,7 +442,7 @@ impl MusicApp {
             }
 
             // Подсветка играющей ноты примера мелодии (мягкое белое свечение)
-            if self.state.mode == 1 && self.state.phase == 1 && self.state.play_idx as usize == i {
+            if self.state.mode == 1 && self.state.phase == 1 && self.state.play_queue.get(self.state.play_idx as usize) == Some(&i) {
                 let pulse = ((now / 200.0).sin() * 0.5 + 0.5) * 0.35 + 0.25;
                 ctx.save();
                 ctx.set_global_alpha(pulse);

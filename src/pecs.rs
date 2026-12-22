@@ -538,9 +538,10 @@ impl PecsApp {
                 ctx.set_line_width(3.5);
                 ctx.stroke();
             }
-            // Цветной эмодзи сверху крупно (34px)
+            // Цветной эмодзи сверху крупно (34px), отрисовка по центру карточки
             ctx.set_font(&format!("34px {}", EMOJI_FONT));
-            let _ = ctx.fill_text(card.emoji, 0.0, -bh / 2.0 + 46.0);
+            let ew = text_width(&ctx, card.emoji);
+            let _ = ctx.fill_text(card.emoji, -ew / 2.0, -bh / 2.0 + 46.0);
             // Подпись через draw_wrapped_text (bold 12px Arial) — длинные
             // подписи («Хочу кушать», «Люди и места») переносятся аккуратно
             ctx.set_fill_style_str("#263238");

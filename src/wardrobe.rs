@@ -252,7 +252,7 @@ impl WardrobeApp {
         match self.state.mode {
             Mode::ByWeather => {
                 crate::common::speak(
-                    &format!("{}, что наденьм?", WEATHER_SCENES[self.state.weather_idx].title),
+                    &format!("{}, что наденем?", WEATHER_SCENES[self.state.weather_idx].title),
                     Self::sound_on(),
                 );
             }
